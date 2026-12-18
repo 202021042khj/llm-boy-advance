@@ -41,6 +41,7 @@ static inline void dma3_copy32(u32 dst, const void *src, u32 words)
     REG_DMA3SAD = (u32)src;
     REG_DMA3DAD = dst;
     REG_DMA3CNT = DMA_ENABLE | DMA_AT_NOW | DMA_32 | words;
+    while (REG_DMA3CNT & DMA_ENABLE) { }   // finish before the next DMA reprograms DMA3
 }
 
 static inline void dma3_fill32(u32 dst, const volatile u32 *val, u32 words)
@@ -49,6 +50,7 @@ static inline void dma3_fill32(u32 dst, const volatile u32 *val, u32 words)
     REG_DMA3SAD = (u32)val;
     REG_DMA3DAD = dst;
     REG_DMA3CNT = DMA_ENABLE | DMA_AT_NOW | DMA_32 | DMA_SRC_FIXED | words;
+    while (REG_DMA3CNT & DMA_ENABLE) { }
 }
 
 // ---------------------------------------------------------------------------
