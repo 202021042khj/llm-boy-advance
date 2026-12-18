@@ -14,9 +14,36 @@ interface Emu {
   buttonPress(n: string): void;
   buttonUnpress(n: string): void;
   _llmSioAttach(): number;
+  _llmSioEwramPtr(): number;
   getMainLoopTimingMode(): number;
   getMainLoopTimingValue(): number;
   HEAPU32: Uint32Array;
+}
+
+// Test ROM result struct (rom/sio-test, docs/m2/sio-test-rom.md): fixed EWRAM address.
+const SIOT_MAGIC = 0x544f4953; // "SIOT"
+const SIOT_DEFAULT_ADDR = 0x0203f000;
+const T6_FIELDS = ["expected", "done", "mismatch", "min", "max", "startLow", "dataChanged", "early",
+  "histUnder", "histOver", "rawLast", "rxLast"] as const;
+const C_FIELDS = ["sent", "ok", "empty", "detached", "lost", "bad", "expect", "lastRx", "restarts", "t6Echo", "wdSiocnt"] as const;
+
+/** Reads the ROM's result struct from GBA EWRAM in the WASM heap (null if absent). */
+function readRomResult(emu: Emu, gbaAddr: number): Record<string, unknown> | null {
+  const base = emu._llmSioEwramPtr();
+  const off = gbaAddr - 0x02000000;
+  if (!base || off < 0 || off + 0x130 > 0x40000 || off & 3) return null;
+  const w = (i: number) => Atomics.load(emu.HEAPU32, ((base + off) >>> 2) + i) >>> 0;
+  if (w(0) !== SIOT_MAGIC) return { addr: gbaAddr, magic: w(0), present: false };
+  const t6 = (o: number) => ({
+    ...Object.fromEntries(T6_FIELDS.map((k, i) => [k, w(o + i)])),
+    hist: Array.from({ length: 16 }, (_, i) => w(o + 12 + i)), // hist[i] = count of (cal - expected) == i-8
+  });
+  return {
+    addr: gbaAddr, present: true, version: w(1), size: w(2), phase: w(3), frame: w(4),
+    calRaw: w(5), calK: w(6), t6Pass: w(7),
+    a: t6(0x20 / 4), b: t6(0x90 / 4),
+    c: Object.fromEntries(C_FIELDS.map((k, i) => [k, w(0x100 / 4 + i)])),
+  };
 }
 
 const errors: string[] = [];
@@ -86,7 +113,7 @@ async function boot() {
   }, 1000);
 
   // Self-report: LBA_REPORT_SECS env (via Rust) or ?report=N[&exit=0].
-  const cfg = await invoke<{ reportSecs: number; reportExit: boolean }>("startup_config");
+  const cfg = await invoke<{ reportSecs: number; reportExit: boolean; romResultAddr: number | null }>("startup_config");
   const q = new URLSearchParams(location.search);
   const secs = Number(q.get("report") ?? cfg.reportSecs) || 0;
   const exit = q.has("exit") ? q.get("exit") !== "0" : cfg.reportExit;
@@ -111,6 +138,7 @@ async function boot() {
           lastLatency: st.lastLatency, loadDetaches: st.loadDetaches, ...rings.ringStats(),
         },
         pump: { ...pump.counters, lastError: pump.lastError },
+        romResult: readRomResult(emu, cfg.romResultAddr ?? SIOT_DEFAULT_ADDR),
         mainLoop: [emu.getMainLoopTimingMode(), emu.getMainLoopTimingValue()],
         errors,
         console: consoleTail,

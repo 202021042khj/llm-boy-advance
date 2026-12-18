@@ -42,7 +42,7 @@ mGBA's `videoFrameEndedCallback` goes through a synchronous `MAIN_THREAD_EM_ASM`
 ## Status report (for the M2 test step)
 - Env: `LBA_REPORT_SECS=N` (Rust `startup_config`) → after N s from boot, JS calls `report_status`, which prints one stdout line `LBA_STATUS {json}` and exits. `LBA_REPORT_EXIT=0` keeps the app running.
 - Browser/dev URL alternative: `?report=N[&exit=0]`.
-- Fields: `crossOriginIsolated`, `origin`, `bootMs`, `windowSecs`, `frames`, `fps` (over the window), `installed`, `hostAttached`, `sio{words, txOverrun, rxUnderrun, aborted, extClockStall, detachedXfers, lastLatency, loadDetaches, tx/rx head/tail, ring overruns}`, `pump{pumps, txWords, rxWords, rxDropped, errors, maxBatch, lastError}`, `link{backend, pending, pumps, wordsIn, wordsOut}` (added by Rust), `mainLoop`, `errors`, `console` (last 30 console lines captured after main.ts loads).
+- Fields: `crossOriginIsolated`, `origin`, `bootMs`, `windowSecs`, `frames`, `fps` (over the window), `installed`, `hostAttached`, `sio{words, txOverrun, rxUnderrun, aborted, extClockStall, detachedXfers, lastLatency, loadDetaches, tx/rx head/tail, ring overruns}`, `pump{pumps, txWords, rxWords, rxDropped, errors, maxBatch, lastError}`, `link{backend, pending, pumps, wordsIn, wordsOut}` (added by Rust), `romResult` (test ROM result struct from EWRAM, `LBA_ROM_RESULT_ADDR`, default 0x0203F000; see sio-test-rom.md), `mainLoop`, `errors`, `console` (last 30 console lines captured after main.ts loads).
 - Example: `cd app && LBA_REPORT_SECS=60 timeout 300 pnpm tauri dev | grep LBA_STATUS`
 
 ## Smoke (2026-12-19, macOS arm64, dev)

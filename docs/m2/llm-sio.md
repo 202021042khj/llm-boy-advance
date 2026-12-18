@@ -22,6 +22,7 @@ Spec: §3 link/timing contract, §9.3–9.5, T6, M2.
 | `_llmSioAttach(): ptr` | sets hostAttached=1 and returns a pointer to `LlmSioShared` |
 | `_llmSioDetach()` / `_llmSioSetAttached(0/1)` | host absent/present |
 | `_llmSioTxRingPtr()`, `_llmSioRxRingPtr()`, `_llmSioStatsPtr()` | raw pointers (also in the header) |
+| `_llmSioEwramPtr(): ptr` | test hook (M2-6): heap pointer of the bound core's EWRAM (GBA 0x02000000), 0 if unbound. Used to read the sio-test ROM result |
 | `_llmSioSetProfile(id, arg)` | test profile; arg = seed (or N frames for unplug). Picked up by the emu thread at its next evaluation |
 
 Attach does **not** call `setPeripheral`. The driver is always installed from ROM reset onward. "Attach" only flips the host-present flag, so no core state is touched from the main thread. This differs from the spec §9.3 wording, which says attach calls `setPeripheral`; that version would race the emu pthread.

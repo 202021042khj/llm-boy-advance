@@ -418,6 +418,13 @@ EMSCRIPTEN_KEEPALIVE uint32_t llmSioStatsPtr(void) {
 	return (uint32_t) (uintptr_t) &gShared.stats;
 }
 
+/* Test hook (M2-6): byte pointer of the bound core's EWRAM (GBA 0x02000000),
+ * or 0 if no core is bound. Read-only use from JS (sio-test result struct). */
+EMSCRIPTEN_KEEPALIVE uint32_t llmSioEwramPtr(void) {
+	struct GBASIO* sio = gDrv.bound;
+	return sio ? (uint32_t) (uintptr_t) sio->p->memory.wram : 0;
+}
+
 EMSCRIPTEN_KEEPALIVE void llmSioSetProfile(int id, int arg) {
 	ST(&gShared.profileId, (uint32_t) id);
 	ST(&gShared.profileArg, (uint32_t) arg);

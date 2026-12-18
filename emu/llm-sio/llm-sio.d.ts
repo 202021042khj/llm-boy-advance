@@ -24,6 +24,8 @@ declare namespace mGBA {
     _llmSioRxRingPtr(): number;
     /** Byte pointer of LlmSioStats (10 x u32). */
     _llmSioStatsPtr(): number;
+    /** Test hook: byte pointer of GBA EWRAM (0x02000000) in the heap, 0 before loadGame. */
+    _llmSioEwramPtr(): number;
     /** id: LlmSioProfile. arg: PRNG seed, or frame count for Unplug. */
     _llmSioSetProfile(id: number, arg: number): void;
     /** Shared WASM heap view (exported for the SIO pump). */

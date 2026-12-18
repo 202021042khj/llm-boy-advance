@@ -1,6 +1,7 @@
 # ROM build outputs
 /rom/build/
 /rom/build-test/
+/rom/sio-test/build/
 /rom/*.elf
 /rom/*.map
 /rom/*.gba

@@ -27,11 +27,20 @@ fn load_rom() -> Result<Response, String> {
 
 /// Status-report trigger from the environment: LBA_REPORT_SECS=N (0/unset = off),
 /// LBA_REPORT_EXIT=0 keeps the app open after reporting (default: exit).
+/// LBA_ROM_RESULT_ADDR=0x0203F000 (hex or decimal GBA EWRAM address): where the
+/// frontend looks for a test ROM result struct (docs/m2/sio-test-rom.md). Unset = default.
 #[tauri::command]
 fn startup_config() -> serde_json::Value {
     let secs: u32 = std::env::var("LBA_REPORT_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     let exit = std::env::var("LBA_REPORT_EXIT").map(|v| v != "0").unwrap_or(true);
-    serde_json::json!({ "reportSecs": secs, "reportExit": exit })
+    let rom_result_addr: Option<u32> = std::env::var("LBA_ROM_RESULT_ADDR").ok().and_then(|s| {
+        let t = s.trim();
+        match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+            Some(h) => u32::from_str_radix(h, 16).ok(),
+            None => t.parse().ok(),
+        }
+    });
+    serde_json::json!({ "reportSecs": secs, "reportExit": exit, "romResultAddr": rom_result_addr })
 }
 
 /// Prints `LBA_STATUS {json}` (frontend fields + Rust link counters) to stdout.
