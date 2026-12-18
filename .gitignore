@@ -3,6 +3,7 @@
 /rom/*.elf
 /rom/*.map
 /rom/*.gba
+/rom/*.sav
 *.gb
 *.gbc
 
