@@ -35,3 +35,4 @@ tests/**/*.generated.lua
 .env
 .env*
 *.key
+/tools/emsdk/
