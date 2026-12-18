@@ -1,0 +1,25 @@
+-- Code role lines (mono cut, CJK falls back to 2-cell proportional), G7, Paper.
+return {
+  timeout_frames = 1500,
+  steps = {
+    {op = "cmd", cmd = "SET_THEME", arg0 = "paper", arg1 = "emulator"},
+    {op = "cmd", cmd = "SET_CUT", arg0 = "g7"},
+    {op = "cmd", cmd = "SET_LANG", arg0 = "en"},
+    {op = "cmd", cmd = "SET_SCENE", arg0 = "CHAT"},
+    {op = "cmd", cmd = "SET_TITLE", text = "qwen2.5-coder:7b"},
+    {op = "cmd", cmd = "LOG_CLEAR"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "cmd", cmd = "RESET_COUNTERS"},
+    {op = "append", role = "model", text = "버퍼를 재사용하세요:", flags = {"line_end", "new_turn", "instant"}},
+    {op = "append", role = "code", text = "let mut buf = Vec::with_capacity(64);", flags = {"line_end", "instant"}},
+    {op = "append", role = "code", text = "for line in input.lines() { // 한글 주석", flags = {"line_end", "instant"}},
+    {op = "append", role = "code", text = "    buf.clear(); parse_into(line, &mut buf);", flags = {"line_end", "instant"}},
+    {op = "append", role = "code", text = "}", flags = {"line_end", "instant"}},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "chat_code_paper_g7"},
+    {op = "expect", counter = "vblank_overrun", cmp = "==", value = 0},
+    {op = "expect", counter = "glyphs_max",     cmp = "<=", value = 20},
+  },
+}

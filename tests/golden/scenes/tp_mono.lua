@@ -1,0 +1,25 @@
+-- TEXT_PAGE mono cuts: MONO7 and MONO9 with mixed ASCII/CJK, Graphite.
+return {
+  timeout_frames = 1500,
+  steps = {
+    {op = "cmd", cmd = "SET_THEME", arg0 = "graphite", arg1 = "emulator"},
+    {op = "cmd", cmd = "SET_CUT", arg0 = "g9"},
+    {op = "cmd", cmd = "SET_LANG", arg0 = "en"},
+    {op = "cmd", cmd = "SET_SCENE", arg0 = "TEXT_PAGE"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "cmd", cmd = "RESET_COUNTERS"},
+    {op = "cmd", cmd = "TEXT_PAGE", arg0 = "mono7", arg1 = "ink",
+     text = "fn main() { println!(\"hi\"); } // 주석 コメント |--+--| 0O1lI"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "tp_graphite_mono7"},
+    {op = "cmd", cmd = "TEXT_PAGE", arg0 = "mono9", arg1 = "accent",
+     text = "fn main() { println!(\"hi\"); } // 주석 コメント |--+--| 0O1lI"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "tp_graphite_mono9"},
+    {op = "expect", counter = "vblank_overrun", cmp = "==", value = 0},
+    {op = "expect", counter = "glyphs_max",     cmp = "<=", value = 20},
+  },
+}

@@ -1,0 +1,26 @@
+-- Worst-case Hangul (뷁 쀍), geta mark 〓, box drawing; Paper theme, G11.
+return {
+  timeout_frames = 1500,
+  steps = {
+    {op = "cmd", cmd = "SET_THEME", arg0 = "paper", arg1 = "emulator"},
+    {op = "cmd", cmd = "SET_CUT", arg0 = "g11"},
+    {op = "cmd", cmd = "SET_LANG", arg0 = "en"},
+    {op = "cmd", cmd = "SET_SCENE", arg0 = "CHAT"},
+    {op = "cmd", cmd = "SET_TITLE", text = "qwen2.5-coder:7b"},
+    {op = "cmd", cmd = "LOG_CLEAR"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "cmd", cmd = "RESET_COUNTERS"},
+    {op = "append", role = "user",  text = "뷁 쀍 뷁쀍뷁쀍 똠방각하 〓〓〓", flags = {"line_end", "new_turn", "instant"}},
+    {op = "append", role = "model", text = "┌──┬──┐", flags = {"line_end", "new_turn", "instant"}},
+    {op = "append", role = "model", text = "│뷁│쀍│", flags = {"line_end", "instant"}},
+    {op = "append", role = "model", text = "├──┼──┤", flags = {"line_end", "instant"}},
+    {op = "append", role = "model", text = "│〓│ok│", flags = {"line_end", "instant"}},
+    {op = "append", role = "model", text = "└──┴──┘", flags = {"line_end", "instant"}},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "chat_worst_glyphs_paper_g11"},
+    {op = "expect", counter = "vblank_overrun", cmp = "==", value = 0},
+    {op = "expect", counter = "glyphs_max",     cmp = "<=", value = 20},
+  },
+}

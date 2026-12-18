@@ -1,0 +1,28 @@
+-- Settings-lite screen: Graphite/en first, then cursor moved down two rows,
+-- then Paper/ko (settings re-enters on theme/lang change).
+return {
+  timeout_frames = 1500,
+  steps = {
+    {op = "cmd", cmd = "SET_THEME", arg0 = "graphite", arg1 = "emulator"},
+    {op = "cmd", cmd = "SET_CUT", arg0 = "g9"},
+    {op = "cmd", cmd = "SET_LANG", arg0 = "en"},
+    {op = "cmd", cmd = "SET_SCENE", arg0 = "SETTINGS"},
+    {op = "cmd", cmd = "RESET_COUNTERS"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "settings_graphite_en"},
+    {op = "keys", keys = {"DOWN"}},
+    {op = "keys", keys = {"DOWN"}},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "settings_graphite_en_cursor"},
+    {op = "cmd", cmd = "SET_THEME", arg0 = "paper", arg1 = "emulator"},
+    {op = "cmd", cmd = "SET_LANG", arg0 = "ko"},
+    {op = "wait_idle"},
+    {op = "frames", n = 2},
+    {op = "shot", name = "settings_paper_ko"},
+    {op = "expect", counter = "vblank_overrun", cmp = "==", value = 0},
+    {op = "expect", counter = "glyphs_max",     cmp = "<=", value = 20},
+    {op = "expect", counter = "scene", cmp = "==", value = 3},
+  },
+}
