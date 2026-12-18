@@ -1,6 +1,7 @@
 // M2-4 emulator page: mGBA WASM + llm-sio rings <-> Rust link (loopback in M2).
 import { invoke } from "@tauri-apps/api/core";
-import { bindKeyboard } from "./input";
+import { Input } from "./input";
+import { fitScreen } from "./layout";
 import { SioPump } from "./link/pump";
 import { H, SioRings } from "./link/sio-rings";
 
@@ -30,6 +31,9 @@ for (const k of ["log", "warn", "error"] as const) {
   };
 }
 const log = (m: string) => { console.log(m); document.getElementById("status")!.textContent = m; };
+const $ = (id: string) => document.getElementById(id)!;
+fitScreen();
+window.addEventListener("resize", fitScreen);
 window.addEventListener("error", (e) => errors.push(String(e.message)));
 window.addEventListener("unhandledrejection", (e) => errors.push(String(e.reason)));
 
@@ -47,7 +51,11 @@ async function boot() {
   emu.FS.writeFile(romPath, rom);
   emu.toggleInput(false); // keyboard handled here (input.ts), not by SDL
   if (!emu.loadGame(romPath)) throw new Error("loadGame failed");
-  bindKeyboard(emu);
+  const input = new Input(emu);
+  input.bindButtons($("device"));
+  input.onChange = (held) => {
+    document.querySelectorAll<HTMLElement>("[data-key]").forEach((el) => el.classList.toggle("held", held.has(el.dataset.key as never)));
+  };
 
 
   const rings = new SioRings(emu.HEAPU32, emu._llmSioAttach());
@@ -55,12 +63,25 @@ async function boot() {
   pump.start();
   const bootMs = Math.round(performance.now() - t0);
 
+  // Link LED (spec §7.1): error > data (rx/tx moved since last check, 15 Hz throttle) > off.
+  // TODO(M3+): blink only on non-idle packets, approval pulse; M2 loopback has no packet layer.
+  let lastWords = rings.field(H.words);
+  setInterval(() => {
+    const w = rings.field(H.words);
+    const st = pump.counters.errors > 0 ? "error" : w !== lastWords ? "data" : "off";
+    lastWords = w;
+    const led = $("led");
+    led.dataset.state = led.dataset.state === "data" && st === "data" ? "off" : st;
+    $("link-text").textContent = st === "error" ? `Link: error (${pump.lastError})` : `Link: Emulator · ${pump.counters.rxWords} rx`;
+  }, 1000 / 15);
+
   // fps meter: emulated frames (llm-sio emuFrames, emu-thread clock) per wall second.
   let lastF = rings.field(H.emuFrames), lastT = performance.now();
   setInterval(() => {
     const f = rings.field(H.emuFrames), t = performance.now();
     const fps = ((f - lastF) >>> 0) / ((t - lastT) / 1000);
     lastF = f; lastT = t;
+    $("fps").textContent = `${fps.toFixed(1)} fps`;
     log(`fps ${fps.toFixed(2)} | sio words ${rings.field(H.words)} rxUnderrun ${rings.field(H.rxUnderrun)} | pumps ${pump.counters.pumps}`);
   }, 1000);
 

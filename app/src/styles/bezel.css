@@ -1,0 +1,99 @@
+/* Original bezel (spec §7.1): horizontal slab, 14px chamfers, asymmetric left grip ridges.
+   Matte warm graphite, 1px edge highlight, no gloss/gradient/glow. Colours only from tokens.css. */
+@import "./tokens.css";
+
+:root { --s: 3; --cw: calc(240px * var(--s)); --ch: calc(160px * var(--s)); --side: 132px; }
+html, body { margin: 0; height: 100%; background: var(--color-paper); color: var(--color-ink); }
+body { font: 12px/16px ui-monospace, "JetBrains Mono", monospace; overflow: hidden; user-select: none; }
+
+#stage { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+
+.device {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--side) auto var(--side);
+  grid-template-rows: 32px auto 28px;
+  grid-template-areas: "sl port sr" "dl scr dr" "wm scr .";
+  background: var(--color-shell);
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px),
+                     calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+  box-shadow: inset 0 0 0 1px var(--color-shell-edge);
+}
+
+/* top: flat shoulder tabs + link port/LED (signature) */
+.shoulder { display: flex; align-items: start; padding: 0 22px; }
+.shoulder.left { grid-area: sl; }
+.shoulder.right { grid-area: sr; justify-content: end; }
+.tab {
+  width: 72px; height: 14px; border: 0; border-radius: 0 0 3px 3px;
+  background: var(--color-shell-edge); color: var(--color-ink-dim); font: inherit; font-size: 10px; line-height: 14px;
+}
+.port { grid-area: port; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.port-slot { width: 44px; height: 6px; background: var(--color-paper); box-shadow: inset 0 0 0 1px var(--color-shell-edge); }
+.led { width: 6px; height: 6px; background: var(--color-led-off); }
+.led[data-state="data"] { background: var(--color-led-data); }
+.led[data-state="approval"] { background: var(--color-led-approval); }
+.led[data-state="error"] { background: var(--color-led-error); }
+
+/* left: grip ridges + separated 4-nub D-pad in a round well */
+.side { position: relative; display: flex; align-items: center; justify-content: center; }
+.side.left { grid-area: dl; }
+.side.right { grid-area: dr; }
+.grip {
+  position: absolute; left: 10px; top: 12%; bottom: 12%; width: 14px;
+  background: repeating-linear-gradient(to bottom, var(--color-shell-edge) 0 2px, transparent 2px 7px);
+}
+.dpad-well {
+  position: relative; width: 92px; height: 92px; margin-left: 18px; border-radius: 50%;
+  background: var(--color-paper-2); box-shadow: inset 0 0 0 1px var(--color-shell-edge);
+}
+.nub { position: absolute; width: 24px; height: 24px; border: 0; border-radius: 4px; background: var(--color-paper-3); }
+.nub.up { left: 34px; top: 8px; }
+.nub.down { left: 34px; bottom: 8px; }
+.nub.left { top: 34px; left: 8px; }
+.nub.right { top: 34px; right: 8px; }
+
+/* right: vertical capsule, A above B */
+.capsule {
+  display: flex; flex-direction: column; gap: 14px; padding: 10px;
+  border-radius: 30px; background: var(--color-paper-2); box-shadow: inset 0 0 0 1px var(--color-shell-edge);
+}
+.face {
+  width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: var(--color-paper-3); color: var(--color-ink-dim); font: inherit; font-size: 13px; font-weight: 700;
+}
+.face.a { color: var(--color-accent); }
+
+/* centre: flat 16px surround + pixel-exact canvas; text keys below */
+.screen-wrap { grid-area: scr; display: flex; flex-direction: column; align-items: center; }
+.surround { padding: 16px; background: var(--color-paper); }
+#screen { display: block; width: var(--cw); height: var(--ch); image-rendering: pixelated; background: #000; }
+.text-keys { display: flex; gap: 16px; height: 40px; align-items: center; }
+.tkey {
+  height: 16px; padding: 0 10px; border: 0; border-radius: 2px;
+  background: var(--color-shell-edge); color: var(--color-ink-dim); font: inherit; font-size: 9px; letter-spacing: .08em;
+}
+.wordmark { grid-area: wm; align-self: center; padding-left: 22px; color: var(--color-shell-edge); font-size: 10px; white-space: nowrap; }
+
+/* press feedback: pointer :active scales, keyboard/gamepad state shows instantly (no animation) */
+button { cursor: pointer; touch-action: none; }
+button:active { transform: scale(.97); transition: transform 100ms ease-out; }
+button.held { background: var(--color-accent-dim); color: var(--color-ink-hi); }
+button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+.strip {
+  height: 32px; display: flex; gap: 16px; align-items: center; color: var(--color-ink-dim);
+  max-width: calc(var(--cw) + 2 * var(--side) + 32px); overflow: hidden; white-space: nowrap;
+}
+.strip .legend { color: var(--color-rule); overflow: hidden; text-overflow: ellipsis; }
+
+/* screen-only view: window too small for the bezel at 2x */
+body.bare #device { display: contents; }
+body.bare .device > :not(.screen-wrap), body.bare .text-keys { display: none; }
+body.bare .surround { padding: 0; }
+body.bare #stage { flex-direction: column-reverse; justify-content: start; }
+body.bare .strip { width: 100%; justify-content: center; }
+body.bare .screen-wrap { flex: 1; justify-content: center; }
+body.bare .device { clip-path: none; box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) { button:active { transition: none; } }

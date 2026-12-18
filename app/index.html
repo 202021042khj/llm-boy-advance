@@ -1,17 +1,54 @@
 <!doctype html>
-<html lang="ko">
+<html lang="ko" data-theme="graphite">
   <head>
     <meta charset="UTF-8" />
     <title>LLM Boy Advance</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #1d1f2b; color: #ccd; font: 12px ui-monospace, monospace; }
-      body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-      #screen { width: 720px; height: 480px; image-rendering: pixelated; background: #000; }
-    </style>
+    <link rel="stylesheet" href="/src/styles/bezel.css" />
   </head>
   <body>
-    <canvas id="screen" width="240" height="160"></canvas>
-    <div id="status">loading...</div>
+    <main id="stage">
+      <div id="device" class="device">
+        <div class="shoulder left"><button class="tab" data-key="L" aria-label="L (A key)" title="L · A">L</button></div>
+        <div class="port" aria-label="Link port">
+          <span class="port-slot"></span><span id="led" class="led" data-state="off" title="Link"></span>
+        </div>
+        <div class="shoulder right"><button class="tab" data-key="R" aria-label="R (S key)" title="R · S">R</button></div>
+
+        <div class="side left">
+          <div class="grip" aria-hidden="true"></div>
+          <div class="dpad-well">
+            <button class="nub up" data-key="Up" aria-label="Up (Arrow Up)" title="Up · ↑"></button>
+            <button class="nub left" data-key="Left" aria-label="Left (Arrow Left)" title="Left · ←"></button>
+            <button class="nub right" data-key="Right" aria-label="Right (Arrow Right)" title="Right · →"></button>
+            <button class="nub down" data-key="Down" aria-label="Down (Arrow Down)" title="Down · ↓"></button>
+          </div>
+        </div>
+
+        <div class="screen-wrap">
+          <div class="surround"><canvas id="screen" width="240" height="160"></canvas></div>
+          <div class="text-keys">
+            <button class="tkey" data-key="Select" aria-label="Select (Right Shift)" title="SELECT · Right Shift">SELECT</button>
+            <button class="tkey" data-key="Start" aria-label="Start (Enter)" title="START · Enter">START</button>
+          </div>
+        </div>
+
+        <div class="side right">
+          <div class="capsule">
+            <button class="face a" data-key="A" aria-label="A (X key)" title="A · X">A</button>
+            <button class="face b" data-key="B" aria-label="B (Z or Backspace)" title="B · Z / Backspace">B</button>
+          </div>
+        </div>
+
+        <div class="wordmark">LLM Boy Advance</div>
+      </div>
+      <footer id="strip" class="strip">
+        <span id="link-text">Link: —</span>
+        <span id="fps">— fps</span>
+        <span id="scale">—</span>
+        <span class="legend">↑↓←→ pad · X A · Z/⌫ B · A L · S R · Enter START · R-Shift SELECT</span>
+      </footer>
+    </main>
+    <div id="status" hidden>loading...</div>
     <script type="module" src="/mgba-loader.js"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>

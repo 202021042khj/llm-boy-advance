@@ -55,3 +55,25 @@ LBA_STATUS {"bootMs":35,"console":[],"crossOriginIsolated":true,"errors":[],"fps
 - Loopback with real traffic: the M1 ROM does no SIO (`sio.words = 0`); a SIO-sending ROM (test ROM) is needed.
 - Built binary (`tauri://`) and Windows WebView2; `host-stall` profile hook (`SioPump.stalledUntil`) is not wired to a UI yet.
 - Audio, save persistence (`FSSync`), pause/fast-forward, `link_paused`.
+
+## M2-5 Bezel and key mapping
+Files: `app/index.html` (markup), `app/src/styles/bezel.css` (imports generated `tokens.css` from `node tools/palgen`), `app/src/layout.ts` (scaling), `app/src/input.ts` (`Input`).
+
+**Layout** (original design, spec §7.1/§5.2): horizontal slab with 14px chamfers (`clip-path`), matte `--color-shell` with a 1px `--color-shell-edge` inset line, no gloss/gradient/glow. Grid: 132px side columns + screen. Left: grip ridges + round well with four separate D-pad nubs. Right: vertical capsule, A (amber legend) above B. Top: flat L/R tabs and the link port + LED (off / data at 15 Hz / error; approval pulse later). Below the screen: square `SELECT` / `START` text keys. Bottom-left: tone-on-tone `LLM Boy Advance` plain wordmark. No Nintendo marks, logos, product names, or device silhouette. Status strip (32px): link state, fps, scale, key legend. All colours come from tokens (`data-theme="graphite"` on `<html>`).
+
+**Scaling**: `s = floor(min((W-296)/240, (H-112)/160))` clamped 2..6, forced to 2 below 900px wide; re-evaluated on `resize`. Below 760px wide or when 2x does not fit, the bezel is hidden (screen-only, strip as top bar, scale ≥1). Canvas keeps 240×160 backing store and is shown at `240s×160s` with `image-rendering: pixelated`. Default window is now 1040×640 so the default lands on 3x (720×480).
+
+**Keys** (joypad mode; keyboard + standard Gamepad + on-screen buttons merged per source):
+
+| GBA | Keyboard | Gamepad (standard) |
+|---|---|---|
+| D-pad | Arrow keys | d-pad 12–15, left stick (±0.5) |
+| A | X | 0 |
+| B | Z, Backspace | 1 |
+| L / R | A / S | 4 / 5 |
+| START | Enter | 9 |
+| SELECT | Right Shift | 8 |
+
+`e.repeat` and `!isTrusted` events are ignored; mapped keys `preventDefault` (no scroll); all sources release on `blur` / `visibilitychange` hidden; gamepads are only read while the window has focus. Held keys show instantly (`.held`), pointer presses use `:active scale(.97)`.
+
+Not yet: text mode / PC keys passthrough (IME → `INPUT_COMPOSE`/`INPUT_COMMIT`, F1, Esc=B), remapping UI, Day shell, LCD grid, `Ctrl+F`, toolbar — later milestones.
