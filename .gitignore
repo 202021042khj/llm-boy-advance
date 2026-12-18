@@ -1,0 +1,22 @@
+# ROM build outputs
+/rom/build/
+/rom/*.elf
+/rom/*.map
+/rom/*.gba
+*.gb
+*.gbc
+
+# app
+/app/node_modules/
+/app/dist/
+/app/src-tauri/target/
+
+# local tools and downloads (devkitPro runs in Docker, mGBA binaries live here)
+/tools/
+
+# test outputs
+/tests/smoke/out/
+
+# secrets
+.env
+*.key

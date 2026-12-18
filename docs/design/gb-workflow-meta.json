@@ -1,0 +1,120 @@
+{
+  "designs": [
+    {
+      "skill": "ui-ux-pro-max. The skill loaded, but its search.py could not run because Python is not installed. I searched its CSV data directly instead. Matches used: styles.csv #52 Pixel Art (limited palette, black outlines, blinking cursor, instant transitions, marquee text), #73 Terminal CLI (blinking cursor 500ms, typewriter reveal, ASCII headers, colour inversion on press, boot splash), #43 AI-Native UI (minimal chrome, streaming text, typing indicator, context cards, status indicators); typography.csv #52 Pixel Retro (Press Start 2P for display, VT323 for body because Press Start is too wide); ui-reasoning.csv #18 AI/Chatbot (streaming + typing indicators; avoid heavy chrome and slow response feedback) and #92 Chat & Messaging (clear sender/receiver contrast, prioritise clarity, avoid too much decoration); ux-guidelines.csv #10/#78 loading feedback, #32 lock controls during async work, #33/#44/#80 errors that appear next to the problem and offer a way out, #35 confirm destructive actions, #81 step progress, #93 stream token-by-token, #28/#41 visible focus and full keyboard navigation (bezel/settings).",
+      "loaded": true
+    },
+    {
+      "skill": "frontend-design (loaded via Skill tool; no searchable data or scripts in it, so I applied its method: ground the design in the subject, set a token plan, check it against generic defaults, put the boldness in one place, and write plain functional copy)",
+      "loaded": true
+    },
+    {
+      "skill": "hallmark (default Design flow, custom-theme route). The skill has no searchable data or scripts. I grepped its references for retro/pixel/terminal guidance and used: N8 terminal-command nav (caret blinks only where you type), typography.md line 7 (one font is allowed when it is the design), copy.md (specific verbs; errors say what broke, why and the fix), anti-patterns (re-drawn chrome, celebratory toasts, confirm dialogs for reversible actions, bounce easing, eyebrow overload, invented metrics, sound-on autoplay, italic headers) and microinteractions.md (silent success, caret rules). Genre: atmospheric/technical. Theme: custom, vibe \"warm instrument plastic, phosphor paper, lab console\". Pre-emit critique: P5 H4 E4 S5 R5 V4.",
+      "loaded": true
+    },
+    {
+      "skill": "emil-design-eng (Emil Kowalski design engineering philosophy). The skill has no search data or scripts; it is a set of principles only, so there was nothing to search for retro, pixel or chat styles. Its rules (whether to animate based on how often something is seen, every animation needs a purpose, asymmetric timing, hold-to-confirm, instant feedback, good defaults, handling edge cases out of sight, perceived speed) are adapted below to the 160x144 SM83 target.",
+      "loaded": true
+    }
+  ],
+  "techs": [
+    {
+      "topic": "Emulator core + serial link + wire protocol (LLM Boy Colour)",
+      "install": [
+        {
+          "name": "GBDK-2020 4.6.0 (Windows x64)",
+          "source_url": "https://github.com/gbdk-2020/gbdk-2020/releases/download/4.6.0/gbdk-win64.zip",
+          "approx_size": "9.5 MB zip (9,518,228 bytes); unzip to a path without spaces, e.g. C:\\gbdk",
+          "why": "Provides lcc/sdcc/makebin to compile the C ROM into a .gb; no make needed (call bin\\lcc.exe directly or use the template compile.bat)."
+        },
+        {
+          "name": "Rust toolchain via rustup (stable >= 1.86, x86_64-pc-windows-msvc) + MSVC Build Tools (C++ workload) + WebView2 (preinstalled on Win11)",
+          "source_url": "https://rustup.rs/ (rustup-init.exe); https://visualstudio.microsoft.com/visual-cpp-build-tools/",
+          "approx_size": "rustup toolchain ~300-500 MB; MSVC Build Tools ~2-6 GB",
+          "why": "Required by Tauri v2 anyway; also compiles the boytacean emulator crate (rust-version 1.86) natively in the backend, plus the headless test runner. Replaces any need for emscripten."
+        },
+        {
+          "name": "boytacean crate 0.16.1 (Cargo dependency)",
+          "source_url": "https://crates.io/crates/boytacean (repo https://github.com/joamag/boytacean, Apache-2.0)",
+          "approx_size": "a few MB of source, fetched by cargo",
+          "why": "GB/GBC emulator core with the SerialDevice trait + attach_serial() used to implement the link bridge in Rust."
+        },
+        {
+          "name": "(Optional fallback) wasm-pack + rustup target wasm32-unknown-unknown",
+          "source_url": "https://rustwasm.github.io/wasm-pack/ (cargo install wasm-pack); rustup target add wasm32-unknown-unknown",
+          "approx_size": "~50-100 MB",
+          "why": "Only if the emulator must run in the webview: build a boytacean fork exposing a JS serial callback, without emscripten."
+        },
+        {
+          "name": "(Optional, no-Rust screenshot tests) npm boytacean@0.16.1 + pngjs",
+          "source_url": "https://registry.npmjs.org/boytacean/-/boytacean-0.16.1.tgz",
+          "approx_size": "~956 KB unpacked",
+          "why": "Boot a .gb headless in Node 24 and dump PNG screenshots before Rust is installed (no serial hook)."
+        }
+      ],
+      "sources": [
+        "https://github.com/joamag/boytacean (src/serial.rs, src/gb.rs, src/devices/buffer.rs, Cargo.toml v0.16.1, Apache-2.0)",
+        "https://unpkg.com/boytacean@0.16.1/boytacean.d.ts",
+        "https://registry.npmjs.org/boytacean/latest",
+        "https://cdn.jsdelivr.net/npm/boytacean@0.12.1/README.md",
+        "https://github.com/binji/binjgb (README, src/emulator.c serial_synchronize, docs/binjgb.wasm)",
+        "https://github.com/LIJI32/SameBoy (Core/gb.h serial callbacks)",
+        "https://github.com/LIJI32/SameBoy/issues/18",
+        "https://github.com/torch2424/wasmboy (README: serial interrupts not implemented)",
+        "https://gbdk.org/docs/api/gb_8h.html (send_byte, receive_byte, add_SIO, SIO_IFLAG)",
+        "https://github.com/gbdk-2020/gbdk-2020/blob/develop/gbdk-lib/libc/targets/sm83/serial.s",
+        "https://github.com/gbdk-2020/gbdk-2020/blob/develop/gbdk-lib/libc/targets/sm83/gb/global.s (DT_IDLE 0x66, DT_RECEIVING 0x55, IO_* values)",
+        "https://github.com/gbdk-2020/gbdk-2020/blob/develop/docs/pages/01_getting_started.md (compile.bat without make, no-spaces path issue)",
+        "https://github.com/gbdk-2020/gbdk-2020/blob/develop/docs/pages/08_faq.md (-Wm-yc / -Wm-yC)",
+        "https://api.github.com/repos/gbdk-2020/gbdk-2020/releases/latest (4.6.0, gbdk-win64.zip 9,518,228 bytes)",
+        "https://gbdev.io/pandocs/Serial_Data_Transfer_(Link_Cable).html",
+        "https://gbdev.gg8.se/wiki/articles/Serial_Data_Transfer_(Link_Cable)"
+      ]
+    },
+    {
+      "topic": "Agent runtime like Claude Code in the Rust (Tauri v2) backend of LLM Boy Colour, working with any model",
+      "install": [
+        {
+          "name": "Rust toolchain (rustup, stable, x86_64-pc-windows-msvc)",
+          "source_url": "https://rustup.rs",
+          "approx_size": "~1 GB installed",
+          "why": "Builds the Tauri v2 backend that holds the agent runtime, adapters and tools"
+        },
+        {
+          "name": "Visual Studio 2022 Build Tools (Desktop development with C++, MSVC + Windows 11 SDK)",
+          "source_url": "https://visualstudio.microsoft.com/visual-cpp-build-tools/",
+          "approx_size": "~3-6 GB",
+          "why": "MSVC linker and Windows SDK, required by the Rust msvc target and Tauri on Windows"
+        },
+        {
+          "name": "Tauri CLI v2 (@tauri-apps/cli via pnpm, or cargo install tauri-cli)",
+          "source_url": "https://v2.tauri.app/start/prerequisites/",
+          "approx_size": "~50 MB",
+          "why": "Scaffolds, runs and bundles the desktop shell. WebView2 already ships with Windows 11"
+        },
+        {
+          "name": "Optional for testing: Ollama and/or LM Studio with a tool-capable small model (e.g. a Qwen 2.5/3 coder 7B-class)",
+          "source_url": "https://ollama.com/download",
+          "approx_size": "~1 GB app + 4-8 GB per model",
+          "why": "Local end-to-end testing of native tool calling and the TextProtocol fallback. Not needed to build"
+        }
+      ],
+      "sources": [
+        "https://docs.ollama.com/capabilities/tool-calling",
+        "https://lmstudio.ai/docs/developer/openai-compat/tools",
+        "https://github.com/ggml-org/llama.cpp/blob/master/docs/function-calling.md",
+        "https://docs.vllm.ai/en/latest/features/tool_calling.html",
+        "https://raw.githubusercontent.com/jundot/omlx/HEAD/README.md",
+        "https://aistudio.google.com/docs/function-calling",
+        "https://discuss.ai.google.dev/t/openai-api-compatibility-broken-due-to-thought-signature-on-gemini-3-pro-preview/109823",
+        "https://github.com/continuedev/continue/pull/8865",
+        "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thought-signatures?hl=en",
+        "https://docs.rs/crate/genai/0.7.1",
+        "https://docs.rs/crate/rig-core/latest",
+        "https://docs.rs/crate/keyring/latest",
+        "https://docs.anthropic.com/en/docs/agents-and-tools/tool-use/overview",
+        "https://platform.openai.com/docs/guides/function-calling"
+      ]
+    }
+  ]
+}
