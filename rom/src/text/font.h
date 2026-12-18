@@ -199,4 +199,36 @@ u16  textq_pending(void);
 void textq_clear(void);
 void render_step(void);
 
+
+// ---------------------------------------------------------------------------
+// Extensions (render core, M1).
+// ---------------------------------------------------------------------------
+// Builds the 1bpp->4bpp LUT (vwf.iwram.c); text_init() calls it.
+LBA_IWRAM_FN void vwf_init_lut(void);
+// Typewriter rate: glyphs per render_step (clamped 1..GLYPHS_PER_FRAME).
+void textq_set_rate(u8 per_frame);
+// Decode one code point and return its gid in the space of `cut`. For mono
+// cuts a GID_NONE result with *fallback_gid != GID_NONE means "draw the
+// pair_cut body glyph centered in 2 mono cells". `cp` receives the code point
+// (UTF8_BAD on decode error).
+u16 text_gid_for(u8 cut, u32 cp, u16 *fallback_gid);
+// Draws one code point at pen x (handles the mono CJK 2-cell fallback).
+// Returns the advance.
+int text_draw_cp(CanvasId cv, int x, int y, u32 cp, const TextStyle *st);
+int text_cp_width(u32 cp, u8 cut);
+// Nearest-neighbour 2x text (boot wordmark). Returns width drawn.
+int text_draw_scaled2(CanvasId cv, int x, int y, const char *utf8, const TextStyle *st);
+// Wrapped block: '\n' = hard break, otherwise break at spaces (latin/hangul
+// words) or between CJK glyphs, falling back to any glyph. Lines advance by
+// the cut's line_px; stops at y0 + max_h. Returns lines drawn.
+int text_draw_wrapped(CanvasId cv, int x, int y, int w, int max_h,
+                      const u8 *utf8, u32 len, const TextStyle *st);
+// Line fitting for wrapped text. Scans from s, fitting glyphs into `avail`
+// px. *line_end = end of the text to draw on this line, *next = where the next
+// line starts (spaces at a soft break are skipped). If at_break is true the
+// start itself is a break opportunity (line already has content), so the
+// result may be empty. Returns true when the line ended at a hard '\n'.
+bool text_fit_line(const u8 *s, const u8 *end, u8 cut, int avail, bool at_break,
+                   const u8 **line_end, const u8 **next);
+
 #endif // LBA_TEXT_FONT_H

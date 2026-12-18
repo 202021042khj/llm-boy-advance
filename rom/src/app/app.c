@@ -1,0 +1,99 @@
+// LLM Boy Advance - app state machine and settings.
+#include "app/app.h"
+#include "palettes.h"
+
+AppSettings g_set;
+char g_title[APP_TITLE_MAX + 1];
+static u8 s_scene;
+
+static const u8 k_speed_rate[3] = { 3, 10, GLYPHS_PER_FRAME };
+
+void app_set_title(const u8 *utf8, u32 len)
+{
+    if (len > APP_TITLE_MAX) {
+        len = APP_TITLE_MAX;
+        while (len && (utf8[len] & 0xC0) == 0x80) len--;   // keep whole UTF-8 sequences
+    }
+    for (u32 i = 0; i < len; i++) g_title[i] = (char)utf8[i];
+    g_title[len] = 0;
+    if (s_scene == SCENE_CHAT) ui_status(S(STR_STATUS_CHAT), g_title);
+}
+
+void app_set_theme(u8 theme, u8 gamma)
+{
+    if (theme >= THEME_COUNT) theme = THEME_GRAPHITE;
+    if (gamma >= GAMMA_COUNT) gamma = GAMMA_EMULATOR;
+    g_set.theme = theme;
+    g_set.gamma = gamma;
+    gfx_palette_set(g_theme_pal[theme][gamma]);
+}
+
+void app_set_speed(u8 speed)
+{
+    if (speed > 2) speed = 2;
+    g_set.speed = speed;
+    textq_set_rate(k_speed_rate[speed]);
+}
+
+void app_set_cut(u8 cut)
+{
+    if (cut >= FONT_BODY_CUT_COUNT) cut = FONT_G9;
+    if (cut == g_set.cut) return;
+    g_set.cut = cut;
+    chatlog_relayout();   // log canvas re-rendered in the shadow, committed over a few VBlanks
+}
+
+void app_set_lang(u8 lang)
+{
+    if (lang >= UI_LANG_COUNT) lang = UI_LANG_EN;
+    g_set.lang = lang;
+    // Re-enter the current scene so every string is redrawn in the new language.
+    if (s_scene == SCENE_SETTINGS) return;   // settings redraws itself
+    if (s_scene != SCENE_NONE) app_set_scene(s_scene);
+}
+
+u8 app_scene(void) { return s_scene; }
+
+void app_set_scene(u8 scene)
+{
+    u8 prev = s_scene;
+    s_scene = scene;
+    TC_SET(scene, scene);
+    switch (scene) {
+    case SCENE_BOOT:      boot_enter(); break;
+    case SCENE_CHAT:      chat_enter(); break;
+    case SCENE_SETTINGS:  settings_enter(prev == SCENE_SETTINGS ? SCENE_BOOT : prev); break;
+    case SCENE_TEXT_PAGE: textpage_enter(); break;
+    default: break;
+    }
+}
+
+void app_init(void)
+{
+    g_set.cut = FONT_G9;
+    g_set.lang = UI_LANG_EN;
+    g_set.motion = 0;
+    g_set.sound = 1;
+    g_set.hints = 0;
+    g_set.approvals = 0;
+    app_set_theme(THEME_GRAPHITE, GAMMA_EMULATOR);
+    app_set_speed(0);
+    static const char k_title[] = "qwen2.5-coder:7b";
+    app_set_title((const u8 *)k_title, sizeof(k_title) - 1);
+    chatlog_clear();
+#ifndef TEST_MAILBOX
+    chatlog_seed_demo();   // static demo data (tests start with an empty log)
+#endif
+    TC_SET(busy, 0);
+    app_set_scene(SCENE_BOOT);
+}
+
+void app_update(void)
+{
+    switch (s_scene) {
+    case SCENE_BOOT:     boot_update(); break;
+    case SCENE_CHAT:     chat_update(); break;
+    case SCENE_SETTINGS: settings_update(); break;
+    default: break;
+    }
+}
