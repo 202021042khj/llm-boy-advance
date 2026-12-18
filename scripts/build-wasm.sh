@@ -7,9 +7,11 @@ SRC="$ROOT/third_party/mgba"
 BUILD="$ROOT/build-wasm"
 OUT="$ROOT/app/public/mgba"
 SHIM="$ROOT/build-config/wasm/sab-shim.pre.js"
+LLM_SIO="$ROOT/emu/llm-sio"   # injected via CMAKE_PROJECT_mGBA_INCLUDE (docs/m2/llm-sio.md)
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || nproc)}"
 CMAKE_ARGS=(-DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-  "-DCMAKE_EXE_LINKER_FLAGS=--pre-js $SHIM")
+  "-DCMAKE_EXE_LINKER_FLAGS=--pre-js $SHIM"
+  "-DCMAKE_PROJECT_mGBA_INCLUDE=$LLM_SIO/inject.cmake")
 
 copy_out() {
   mkdir -p "$OUT"
@@ -17,6 +19,8 @@ copy_out() {
   for f in mgba.data mgba.wasm.map mgba.d.ts mgba.wrapper.js; do
     [ -f "$BUILD/wasm/$f" ] && cp "$BUILD/wasm/$f" "$OUT"/ || true
   done
+  # mgba.d.ts comes from the submodule; append the llm-sio declarations (namespace merge).
+  cat "$LLM_SIO/llm-sio.d.ts" >> "$OUT/mgba.d.ts"
   ls -l "$OUT"
 }
 
@@ -34,7 +38,8 @@ else
     apt-get update -qq && apt-get install -y -qq cmake make >/dev/null &&
     embuilder build sdl2-mt &&
     emcmake cmake -S third_party/mgba -B build-wasm -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-      '-DCMAKE_EXE_LINKER_FLAGS=--pre-js /src/build-config/wasm/sab-shim.pre.js' &&
+      '-DCMAKE_EXE_LINKER_FLAGS=--pre-js /src/build-config/wasm/sab-shim.pre.js' \
+      -DCMAKE_PROJECT_mGBA_INCLUDE=/src/emu/llm-sio/inject.cmake &&
     cmake --build build-wasm --target mgba.js -j $JOBS"
 fi
 copy_out

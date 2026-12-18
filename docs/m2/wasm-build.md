@@ -39,4 +39,4 @@ The generated output is never patched by hand.
 - The module was never fully instantiated. ENVIRONMENT=web,worker, so it will not run in Node; it needs a browser or Tauri, which is step 2-4.
 - The shim has not been tested in the real tauri:// WebKit worker context.
 - The Docker fallback path has not been run.
-- llm-sio is not included; that is step 2-3.
+- llm-sio is injected from emu/llm-sio (see llm-sio.md).
