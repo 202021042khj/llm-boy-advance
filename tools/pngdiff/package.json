@@ -1,0 +1,8 @@
+{
+  "name": "pngdiff",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Exact RGB PNG comparison for the golden screenshot harness (Node built-ins only)",
+  "type": "module",
+  "main": "index.js"
+}

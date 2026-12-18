@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "high-contrast",
+  "index": 3,
+  "label": "High contrast",
+  "roles": {
+    "paper": [0, 0, 0],
+    "paper-2": {"mix": ["paper", "ink", 0.12]},
+    "paper-3": {"mix": ["paper", "ink", 0.25]},
+    "rule": {"mix": ["paper", "ink", 0.5]},
+    "ink-dim": {"mix": ["paper", "ink", 0.75]},
+    "ink": [31, 31, 31],
+    "ink-hi": {"ref": "ink"},
+    "accent": [31, 31, 0],
+    "accent-dim": {"mix": ["accent", "paper", 0.4]},
+    "add": [8, 31, 8],
+    "add-bg": {"mix": ["add", "paper", 0.7]},
+    "del": [31, 8, 8],
+    "del-bg": {"mix": ["del", "paper", 0.7]},
+    "stderr": {"mix": ["del", "ink", 0.4]},
+    "code-dim": {"mix": ["ink-dim", "rule", 0.5]},
+    "reserved": {"ref": "paper"}
+  }
+}

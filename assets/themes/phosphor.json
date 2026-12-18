@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "phosphor",
+  "index": 2,
+  "label": "Phosphor",
+  "roles": {
+    "paper": "#0B0F0C",
+    "paper-2": "#16201A",
+    "paper-3": {"mix": ["paper-2", "rule", 0.5]},
+    "rule": "#2E4A38",
+    "ink-dim": "#6E8F78",
+    "ink": "#D8F0DC",
+    "ink-hi": {"mix": ["ink-dim", "ink", 1.1]},
+    "accent": "#7CFC8A",
+    "accent-dim": {"mix": ["accent", "paper", 0.5]},
+    "add": "#3FBF5A",
+    "add-bg": {"mix": ["add", "paper", 0.7]},
+    "del": "#FF4D4D",
+    "del-bg": {"mix": ["del", "paper", 0.7]},
+    "stderr": {"mix": ["del", "ink", 0.4]},
+    "code-dim": {"mix": ["ink-dim", "rule", 0.4]},
+    "reserved": {"ref": "paper"}
+  }
+}

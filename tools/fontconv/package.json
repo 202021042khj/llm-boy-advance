@@ -1,0 +1,9 @@
+{
+  "name": "fontconv",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Galmuri BDF -> GBA 1bpp font cells, gid tables, font_metrics.json (spec 5.4-5.9, 11.5; docs/m1/contracts.md 3)",
+  "type": "module",
+  "main": "index.js",
+  "license": "UNLICENSED"
+}

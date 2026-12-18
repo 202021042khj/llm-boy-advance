@@ -1,5 +1,6 @@
 # ROM build outputs
 /rom/build/
+/rom/build-test/
 /rom/*.elf
 /rom/*.map
 /rom/*.gba
@@ -7,17 +8,30 @@
 *.gb
 *.gbc
 
+# generated sources (tools/fontconv, palgen, strgen run on the host)
+/rom/gen/
+
 # app
 /app/node_modules/
 /app/dist/
 /app/src-tauri/target/
+/app/public/mgba/
+/build-wasm/
+/bridge/assets/ja_dict.bin
+target/
+node_modules/
 
-# local tools and downloads (devkitPro runs in Docker, mGBA binaries live here)
-/tools/
+# local tools and downloads (devkitPro runs in Docker, mGBA binaries live here).
+# tools/fontconv, tools/palgen, tools/strgen and other tool sources are committed.
+/tools/mgba-*/
+/tools/downloads/
+/tools/galmuri-src/
 
 # test outputs
-/tests/smoke/out/
+tests/**/out/
+tests/**/*.generated.lua
 
 # secrets
 .env
+.env*
 *.key

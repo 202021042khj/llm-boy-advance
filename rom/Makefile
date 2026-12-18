@@ -9,21 +9,35 @@ endif
 include $(DEVKITARM)/gba_rules
 
 #---------------------------------------------------------------------------------
-# TARGET is the name of the output
-# BUILD is the directory where object files & intermediate files will be placed
-# SOURCES is a list of directories containing source code
-# INCLUDES is a list of directories containing extra header files
-# DATA is a list of directories containing binary data
-# GRAPHICS is a list of directories containing files to be processed by grit
+# LLM Boy Advance ROM (M1 layout, see docs/m1/contracts.md)
 #
-# All directories are specified relative to the project directory where
-# the makefile is found
+#   make            -> llm-boy-advance.gba       (objects in build/)
+#   make TEST=1     -> llm-boy-advance-test.gba  (objects in build-test/,
+#                      -DTEST_MAILBOX -DTEST_WRAPDUMP, compiles rom/test/)
+#   make clean      -> removes both
 #
+# gen/ is produced on the HOST by node tools/{fontconv,palgen,strgen}
+# (scripts/build-rom.ps1 runs them). There is no Node in the Docker image,
+# so this Makefile never generates gen/ itself.
+#
+# *.iwram.c files: compiled ARM + long-calls (devkitARM base_rules %.iwram.o)
+# and their .text/.data are placed in IWRAM by gba_cart.ld (*iwram.*).
 #---------------------------------------------------------------------------------
+TEST		?= 0
+
+ifeq ($(TEST),1)
+TARGET		:= llm-boy-advance-test
+BUILD		:= build-test
+else
 TARGET		:= llm-boy-advance
 BUILD		:= build
-SOURCES		:= source
-INCLUDES	:= include
+endif
+
+SOURCES		:= src/core src/gfx src/text src/ui src/app gen
+ifeq ($(TEST),1)
+SOURCES		+= test
+endif
+INCLUDES	:= src gen
 DATA		:=
 MUSIC		:=
 
@@ -36,18 +50,22 @@ CFLAGS	:=	-g -Wall -Wextra -O2 -std=gnu11\
 		-mcpu=arm7tdmi -mtune=arm7tdmi\
 		$(ARCH)
 
+ifeq ($(TEST),1)
+CFLAGS	+=	-DTEST_MAILBOX -DTEST_WRAPDUMP
+endif
+
 CFLAGS	+=	$(INCLUDE)
 
 CXXFLAGS	:=	$(CFLAGS) -fno-rtti -fno-exceptions
 
 ASFLAGS	:=	-g $(ARCH)
-LDFLAGS	=	-g $(ARCH) -Wl,-Map,$(notdir $*.map)
+# Map next to the ROM: rom/<TARGET>.map (test-golden.ps1 resolves symbols from it)
+LDFLAGS	=	-g $(ARCH) -Wl,-Map,$(OUTPUT).map
 
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
 LIBS	:= -ltonc
-
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -64,6 +82,13 @@ LIBDIRS	:=	$(DEVKITPRO)/libtonc
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 #---------------------------------------------------------------------------------
 
+# gen/ must exist before building (not needed for clean).
+ifeq ($(filter clean,$(MAKECMDGOALS)),)
+ifeq ($(wildcard $(CURDIR)/gen/.),)
+$(error rom/gen/ is missing. Generated sources come from the host: run scripts/build-rom.ps1 (it runs node tools/fontconv, tools/palgen, tools/strgen before make))
+endif
+endif
+
 export OUTPUT	:=	$(CURDIR)/$(TARGET)
 
 export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
@@ -76,6 +101,13 @@ CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+
+# Object names are flat (notdir): two sources with the same file name in
+# different directories would collide. Fail early instead of linking one.
+DUPFILES	:=	$(sort $(foreach f,$(CFILES) $(CPPFILES) $(SFILES),$(if $(word 2,$(filter $(f),$(CFILES) $(CPPFILES) $(SFILES))),$(f))))
+ifneq ($(strip $(DUPFILES)),)
+$(error duplicate source file names across rom/ directories: $(DUPFILES))
+endif
 
 ifneq ($(strip $(MUSIC)),)
 	export AUDIOFILES	:=	$(foreach dir,$(notdir $(wildcard $(MUSIC)/*.*)),$(CURDIR)/$(MUSIC)/$(dir))
@@ -115,12 +147,14 @@ export LIBPATHS	:=	$(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 #---------------------------------------------------------------------------------
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile TEST=$(TEST)
 
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ...
-	@rm -fr $(BUILD) $(TARGET).elf $(TARGET).gba
+	@rm -fr build build-test \
+		llm-boy-advance.elf llm-boy-advance.gba llm-boy-advance.map \
+		llm-boy-advance-test.elf llm-boy-advance-test.gba llm-boy-advance-test.map
 
 
 #---------------------------------------------------------------------------------

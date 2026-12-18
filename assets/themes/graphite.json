@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "graphite",
+  "index": 0,
+  "label": "Graphite",
+  "roles": {
+    "paper": [4, 3, 3],
+    "paper-2": [6, 5, 5],
+    "paper-3": [9, 8, 7],
+    "rule": [12, 10, 9],
+    "ink-dim": [19, 17, 15],
+    "ink": [27, 26, 23],
+    "ink-hi": [30, 29, 27],
+    "accent": [31, 22, 6],
+    "accent-dim": [20, 13, 3],
+    "add": [13, 24, 12],
+    "add-bg": [5, 9, 5],
+    "del": [29, 10, 9],
+    "del-bg": [9, 4, 4],
+    "stderr": [25, 16, 14],
+    "code-dim": [16, 14, 13],
+    "reserved": {"ref": "paper"}
+  },
+  "web": {
+    "paper": "oklch(17% .008 50)",
+    "paper-2": "oklch(21% .009 50)",
+    "paper-3": "oklch(29% .014 60)",
+    "rule": "oklch(36% .014 55)",
+    "ink-dim": "oklch(64% .022 70)",
+    "ink": "oklch(88% .025 85)",
+    "ink-hi": "oklch(95% .02 85)",
+    "accent": "oklch(81% .15 75)",
+    "accent-dim": "oklch(56% .11 65)",
+    "add": "oklch(75% .15 145)",
+    "del": "oklch(64% .19 27)"
+  }
+}

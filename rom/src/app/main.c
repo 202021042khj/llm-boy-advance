@@ -1,6 +1,9 @@
-// LLM Boy Advance — toolchain smoke test (M0).
-// Boots, draws text with libtonc's TTE, and blinks a cursor in VBlank.
-// Replaced by the real app loop in M1.
+// LLM Boy Advance - main (M1 STUB).
+//
+// TEMPORARY: keeps scripts/smoke-rom.ps1 passing while M1 is built. It still
+// uses libtonc TTE, which writes VRAM outside rom/src/gfx/commit.c. The
+// app/screens builder replaces this file with the real loop (contracts.md
+// "Main loop"); the VRAM-write grep check must pass only after that.
 
 #include <tonc.h>
 
@@ -13,7 +16,7 @@ int main(void)
     tte_init_se_default(0, BG_CBB(0) | BG_SBB(31));
 
     tte_write("#{P:16,24}LLM BOY ADVANCE");
-    tte_write("#{P:16,40}toolchain ok");
+    tte_write("#{P:16,40}M1 skeleton");
     tte_write("#{P:16,56}devkitARM + libtonc");
 
     u32 frame = 0;
