@@ -57,6 +57,8 @@ struct LlmSioDriver {
 	uint32_t pendingRx;
 	uint32_t lastRx;
 	uint64_t startCycle;
+	uint64_t clock;       /* our own 64-bit emulated-cycle clock (see _now) */
+	uint32_t clockLast;   /* mTimingCurrentTime at the last _now() */
 	uint64_t loadDetachUntil;
 	uint64_t unplugUntil;
 	uint32_t seenProfileGen;
@@ -76,8 +78,20 @@ static struct mTiming* _timing(void) {
 	return &gDrv.bound->p->timing;
 }
 
+/* mTimingGlobalTime() only advances in ENABLE_DEBUGGERS builds (gba.c), which the
+ * WASM build is not. Keep our own 64-bit clock from the u32 masterCycles-based
+ * mTimingCurrentTime(). The SI event runs every 2048 cycles, so the u32 delta
+ * never wraps between calls. _clockResync() after anything that rewinds timing
+ * (reset/mTimingClear, load-state). */
 static uint64_t _now(void) {
-	return mTimingGlobalTime(_timing());
+	uint32_t cur = (uint32_t) mTimingCurrentTime(_timing());
+	gDrv.clock += (uint32_t) (cur - gDrv.clockLast);
+	gDrv.clockLast = cur;
+	return gDrv.clock;
+}
+
+static void _clockResync(void) {
+	gDrv.clockLast = (uint32_t) mTimingCurrentTime(_timing());
 }
 
 static uint32_t _rand(void) {
@@ -137,6 +151,8 @@ static void _siEventCb(struct mTiming* timing, void* user, uint32_t cyclesLate) 
 		return;
 	}
 	gDrv.reloadPending = false;
+	/* Emulated-frame clock for the host's fps meter (no main-thread callback needed). */
+	__atomic_store_n(&gShared.emuFrames, (uint32_t) (_now() / LLM_SIO_FRAME_CYCLES), __ATOMIC_RELAXED);
 	struct GBASIO* sio = gDrv.bound;
 	if (sio->mode == GBA_SIO_NORMAL_32 || sio->mode == GBA_SIO_NORMAL_8) {
 		sio->siocnt = _applySi(sio->siocnt);
@@ -179,6 +195,7 @@ static void _resetState(void) {
 
 static bool _init(struct GBASIODriver* driver) {
 	gDrv.bound = driver->p;
+	_clockResync();
 	_resetState();
 	__atomic_store_n(&gShared.installed, 1, __ATOMIC_RELAXED);
 	_scheduleSi(SI_POLL_CYCLES);
@@ -195,6 +212,7 @@ static void _deinit(struct GBASIODriver* driver) {
 
 static void _reset(struct GBASIODriver* driver) {
 	gDrv.bound = driver->p;
+	_clockResync();
 	_resetState();
 	_scheduleSi(SI_POLL_CYCLES);
 }
@@ -349,6 +367,7 @@ void __wrap_GBAIODeserialize(struct GBA* gba, const struct GBASerializedState* s
 	if (gba->sio.driver != &gDrv.d || !gDrv.bound) {
 		return;
 	}
+	_clockResync();
 	_resetState();
 	gDrv.loadDetachUntil = _now() + (uint64_t) LLM_SIO_LOADSTATE_DETACH_FRAMES * LLM_SIO_FRAME_CYCLES;
 	gDrv.unplugUntil = 0;

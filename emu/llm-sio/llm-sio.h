@@ -73,7 +73,8 @@ struct LlmSioShared {
 	uint32_t installed;    /* [8] driver is bound to a GBA SIO */
 	uint32_t detachedNow;  /* [9] effective detached state at last evaluation */
 	uint32_t siHigh;       /* [10] SI level last published to SIOCNT bit2 */
-	uint32_t reserved[5];  /* [11..15] */
+	uint32_t emuFrames;    /* [11] emulated time / 280896 (updated every SI event, 2048 cycles) */
+	uint32_t reserved[4];  /* [12..15] */
 	struct LlmSioStats stats; /* [16..25] */
 };
 

@@ -41,7 +41,8 @@ Attach does **not** call `setPeripheral`. The driver is always installed from RO
 | 8 | installed | emu |
 | 9 | detachedNow | emu |
 | 10 | siHigh | emu |
-| 11–15 | reserved | |
+| 11 | emuFrames (emulated cycles / 280896, updated every SI event) | emu |
+| 12–15 | reserved | |
 | 16 | stats.words | emu |
 | 17 | txOverrun | emu |
 | 18 | rxUnderrun | emu |
@@ -91,7 +92,8 @@ Attach does **not** call `setPeripheral`. The driver is always installed from RO
 - **No JS calls from the emu thread.** The C file has no `EM_ASM`/`MAIN_THREAD_EM_ASM` (`grep -n EM_ASM emu/llm-sio` is empty), and nothing blocks.
 
 ## Detached / idle behaviour
-- Effective detached = `!hostAttached || now < loadDetachUntil || now < unplugUntil`. `now` is `mTimingGlobalTime` (emulated cycles, so it is independent of JS speed).
+- Effective detached = `!hostAttached || now < loadDetachUntil || now < unplugUntil`. `now` is the driver's own 64-bit emulated-cycle clock (independent of JS speed).
+- **Clock fix (2-4):** `mTimingGlobalTime()` only advances in `ENABLE_DEBUGGERS` builds (`gba.c` `GBAProcessEvents`), so in the WASM build it stayed ~0 and every `now`-based window (load-state detach, unplug, lastLatency) was broken. `_now()` now accumulates `u32` deltas of `mTimingCurrentTime()` (masterCycles-based) into `gDrv.clock`; the 2048-cycle SI event guarantees no u32 wrap between calls. `_clockResync()` runs in `_init`, `_reset` and after load-state, where timing is rewound. Found by the 2-4 fps meter (`emuFrames` stayed 0).
 - While detached: `connectedDevices=0`, SI=1, RX=`0xFFFFFFFF`, the RX ring is not consumed and TX is not pushed (§9.4 #7).
 - Attached but the host is late (RX empty): ROM gets `0x00000000` idle. The emu thread never waits.
 - **SI is time-driven.** A driver timing event ("LLM SIO SI") re-evaluates SI every 2048 cycles and writes bit2 of `sio->siocnt` directly. That lets SI change while the ROM only polls SIOCNT, for example on host attach/detach or at the end of a detach window. It is also used for the delayed-SI profiles. This answers §9.12 #1: yes, a driver can change SI later through its own `mTimingSchedule` event, because SIOCNT reads return `sio->siocnt`.

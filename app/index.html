@@ -3,9 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <title>LLM Boy Advance</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #1d1f2b; color: #ccd; font: 12px ui-monospace, monospace; }
+      body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+      #screen { width: 720px; height: 480px; image-rendering: pixelated; background: #000; }
+    </style>
   </head>
   <body>
-    <pre id="out">spike running...</pre>
+    <canvas id="screen" width="240" height="160"></canvas>
+    <div id="status">loading...</div>
+    <script type="module" src="/mgba-loader.js"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,0 +1,105 @@
+//! Link layer between the JS SIO pump and the host side.
+//!
+//! The JS pump (app/src/link/pump.ts) calls `link_pump` once per tick with the
+//! words the ROM sent (TX ring, GBA->host) and how many words the RX ring can
+//! still take. The backend answers with up to `room` words for the ROM.
+//!
+//! M2 ships only `Loopback` (spec M2 criterion 3). In M3 the real protocol
+//! bridge (EmuHook transport, spec 9.6) implements `LinkBackend` and replaces it
+//! in `LinkState::new`; nothing else changes.
+
+mod loopback;
+
+use std::sync::Mutex;
+
+pub use loopback::Loopback;
+
+/// One side of the emulated link cable, as seen by the JS pump.
+pub trait LinkBackend: Send {
+    /// Feed words the ROM sent; append at most `room` words for the ROM to `out`.
+    fn pump(&mut self, tx: &[u32], room: usize, out: &mut Vec<u32>);
+    /// Short name for status reports.
+    fn name(&self) -> &'static str;
+    /// Words queued for the ROM but not yet handed out (waiting for room).
+    fn pending(&self) -> usize;
+}
+
+#[derive(Default, Clone, Copy, serde::Serialize)]
+pub struct LinkCounters {
+    pub pumps: u64,
+    pub words_in: u64,
+    pub words_out: u64,
+}
+
+pub struct LinkState {
+    inner: Mutex<(Box<dyn LinkBackend>, LinkCounters)>,
+}
+
+impl LinkState {
+    pub fn new() -> Self {
+        Self { inner: Mutex::new((Box::new(Loopback::default()), LinkCounters::default())) }
+    }
+
+    pub fn pump(&self, tx: &[u32], room: usize) -> Vec<u32> {
+        let mut g = self.inner.lock().unwrap();
+        let (backend, c) = &mut *g;
+        let mut out = Vec::with_capacity(room.min(tx.len() + backend.pending()));
+        backend.pump(tx, room, &mut out);
+        debug_assert!(out.len() <= room);
+        c.pumps += 1;
+        c.words_in += tx.len() as u64;
+        c.words_out += out.len() as u64;
+        out
+    }
+
+    pub fn snapshot(&self) -> serde_json::Value {
+        let g = self.inner.lock().unwrap();
+        serde_json::json!({
+            "backend": g.0.name(),
+            "pending": g.0.pending(),
+            "pumps": g.1.pumps,
+            "wordsIn": g.1.words_in,
+            "wordsOut": g.1.words_out,
+        })
+    }
+}
+
+/// Request body: raw LE bytes `[u32 room][u32 tx_words...]`.
+/// Response: raw LE bytes `[u32 rx_words...]` (at most `room`).
+pub fn decode_request(body: &[u8]) -> Result<(usize, Vec<u32>), String> {
+    if body.len() < 4 || body.len() % 4 != 0 {
+        return Err(format!("link_pump: bad body length {}", body.len()));
+    }
+    let mut words = body.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+    let room = words.next().unwrap() as usize;
+    Ok((room, words.collect()))
+}
+
+pub fn encode_words(w: &[u32]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(w.len() * 4);
+    for x in w {
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loopback_echoes_in_order_respecting_room() {
+        let s = LinkState::new();
+        assert_eq!(s.pump(&[1, 2, 3], 2), vec![1, 2]);
+        assert_eq!(s.pump(&[4], 0), Vec::<u32>::new());
+        assert_eq!(s.pump(&[], 10), vec![3, 4]);
+    }
+
+    #[test]
+    fn codec_roundtrip() {
+        let mut body = 7u32.to_le_bytes().to_vec();
+        body.extend(encode_words(&[0xDEADBEEF, 1]));
+        assert_eq!(decode_request(&body).unwrap(), (7, vec![0xDEADBEEF, 1]));
+        assert!(decode_request(&[1, 2]).is_err());
+    }
+}
