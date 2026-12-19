@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# M3 T7: the six llm-sio test profiles end to end (main ROM <-> llm-sio <-> JS pump <->
+# Rust LBA-Link host), plus a clean baseline for M3 criterion 3. Each run starts the
+# app in dev mode, drives the ROM with LBA_KEYS (Settings > Link test), applies the
+# profile with LBA_SIO_PROFILE, and reads one LBA_STATUS line (docs/m3/t7.md).
+#   scripts/test-t7.sh [profile...]     (default: all)
+# Output: tests/t7/out/<name>.json, summary from scripts/lib/t7-check.mjs.
+set -uo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+out="$repo/tests/t7/out"; mkdir -p "$out"
+KEYS_LT="60:SELECT;90:DOWN*9;230:A"
+cfg() { # cfg <name> -> sets P (profile), S (seconds), K (keys)
+  K="$KEYS_LT"
+  case "$1" in
+    baseline)   P="";                 S=18 ;;
+    rp2040)     P="rp2040:1@0";       S=18 ;;
+    slow-slave) P="slow-slave:7@0";   S=22 ;;
+    noisy)      P="noisy:11@0";       S=30; K="$KEYS_LT;1000:A" ;;
+    stale)      P="stale:5@0";        S=22 ;;
+    unplug)     P="unplug:240@800";   S=30; K="$KEYS_LT;900:SELECT" ;;
+    host-stall) P="host-stall:9@100"; S=40; K="$KEYS_LT;1200:A" ;;
+    *) echo "unknown profile $1" >&2; exit 2 ;;
+  esac
+}
+names=("$@"); [ ${#names[@]} -eq 0 ] && names=(baseline rp2040 slow-slave noisy stale unplug host-stall)
+# The app exits after LBA_STATUS, but `tauri dev` can leave vite (port 1420) behind.
+cleanup() {
+  pkill -f "$repo/app/src-tauri/target/debug/llm-boy-advance" 2>/dev/null
+  pkill -f "tauri.js dev" 2>/dev/null
+  pkill -f "$repo/app/node_modules/.bin/../vite" 2>/dev/null
+  sleep 1
+}
+cd "$repo/app"
+for n in "${names[@]}"; do
+  cfg "$n"
+  echo "== T7 $n ($S s) profile='$P'"
+  cleanup
+  LBA_SIO_PROFILE="$P" LBA_KEYS="$K" LBA_REPORT_SECS="$S" \
+    timeout $(( S + 180 )) pnpm tauri dev > "$out/$n.log" 2>&1
+  grep -m1 '^LBA_STATUS ' "$out/$n.log" | sed 's/^LBA_STATUS //' > "$out/$n.json"
+  cleanup
+  [ -s "$out/$n.json" ] || echo "   no LBA_STATUS for $n"
+done
+node "$repo/scripts/lib/t7-check.mjs" "$out" "${names[@]}"

@@ -62,8 +62,9 @@ void app_set_scene(u8 scene)
     switch (scene) {
     case SCENE_BOOT:      boot_enter(); break;
     case SCENE_CHAT:      chat_enter(); break;
-    case SCENE_SETTINGS:  settings_enter(prev == SCENE_SETTINGS ? SCENE_BOOT : prev); break;
+    case SCENE_SETTINGS:  settings_enter((prev == SCENE_SETTINGS || prev == SCENE_LINK_TEST) ? SCENE_NONE : prev); break;
     case SCENE_TEXT_PAGE: textpage_enter(); break;
+    case SCENE_LINK_TEST: linktest_enter(); break;
     default: break;
     }
 }
@@ -94,6 +95,7 @@ void app_update(void)
     case SCENE_BOOT:     boot_update(); break;
     case SCENE_CHAT:     chat_update(); break;
     case SCENE_SETTINGS: settings_update(); break;
+    case SCENE_LINK_TEST: linktest_update(); break;
     default: break;
     }
 }

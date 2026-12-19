@@ -16,7 +16,8 @@
 // Frame counter, incremented once per VBlank by the core VBlank ISR.
 extern volatile u32 g_frame;
 
-// Boot: REG_WAITCNT = LBA_WAITCNT, libtonc irq_init(NULL), registers the
+// Boot: REG_WAITCNT = LBA_WAITCNT, libtonc irq_init(NULL) + own IRQ master
+// (core/irq.iwram.c: serial, TM3, VBlank), registers the
 // VBlank ISR (g_frame++, then gfx_isr_vblank()). Call first in main().
 void core_init(void);
 

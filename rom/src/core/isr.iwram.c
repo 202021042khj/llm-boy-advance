@@ -1,4 +1,4 @@
-// LLM Boy Advance - VBlank ISR (ARM, IWRAM). Called by libtonc isr_master.
+// LLM Boy Advance - VBlank ISR (ARM, IWRAM). Called by lba_isr_master (core/irq.iwram.c).
 #include <tonc_types.h>
 #include "core/core.h"
 #include "core/test_mailbox.h"

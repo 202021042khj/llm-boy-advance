@@ -4,15 +4,17 @@
 //! words the ROM sent (TX ring, GBA->host) and how many words the RX ring can
 //! still take. The backend answers with up to `room` words for the ROM.
 //!
-//! M2 ships only `Loopback` (spec M2 criterion 3). In M3 the real protocol
-//! bridge (EmuHook transport, spec 9.6) implements `LinkBackend` and replaces it
-//! in `LinkState::new`; nothing else changes.
+//! M3: the default backend is `ProtocolBackend` (LBA-Link v1 host over the
+//! EmuHook transport). `LBA_LINK_BACKEND=loopback` selects the M2 `Loopback` mock
+//! (used by the M2 sio-test ROM).
 
 mod loopback;
+mod protocol;
 
 use std::sync::Mutex;
 
 pub use loopback::Loopback;
+pub use protocol::ProtocolBackend;
 
 /// One side of the emulated link cable, as seen by the JS pump.
 pub trait LinkBackend: Send {
@@ -22,6 +24,10 @@ pub trait LinkBackend: Send {
     fn name(&self) -> &'static str;
     /// Words queued for the ROM but not yet handed out (waiting for room).
     fn pending(&self) -> usize;
+    /// Backend-specific status fields for LBA_STATUS.
+    fn extra(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
 }
 
 #[derive(Default, Clone, Copy, serde::Serialize)]
@@ -37,7 +43,16 @@ pub struct LinkState {
 
 impl LinkState {
     pub fn new() -> Self {
-        Self { inner: Mutex::new((Box::new(Loopback::default()), LinkCounters::default())) }
+        let backend: Box<dyn LinkBackend> = match std::env::var("LBA_LINK_BACKEND").as_deref() {
+            Ok("loopback") => Box::new(Loopback::default()),
+            _ => Box::new(ProtocolBackend::new()),
+        };
+        Self { inner: Mutex::new((backend, LinkCounters::default())) }
+    }
+
+    #[cfg(test)]
+    fn with(backend: Box<dyn LinkBackend>) -> Self {
+        Self { inner: Mutex::new((backend, LinkCounters::default())) }
     }
 
     pub fn pump(&self, tx: &[u32], room: usize) -> Vec<u32> {
@@ -60,6 +75,7 @@ impl LinkState {
             "pumps": g.1.pumps,
             "wordsIn": g.1.words_in,
             "wordsOut": g.1.words_out,
+            "proto": g.0.extra(),
         })
     }
 }
@@ -89,7 +105,7 @@ mod tests {
 
     #[test]
     fn loopback_echoes_in_order_respecting_room() {
-        let s = LinkState::new();
+        let s = LinkState::with(Box::new(Loopback::default()));
         assert_eq!(s.pump(&[1, 2, 3], 2), vec![1, 2]);
         assert_eq!(s.pump(&[4], 0), Vec::<u32>::new());
         assert_eq!(s.pump(&[], 10), vec![3, 4]);

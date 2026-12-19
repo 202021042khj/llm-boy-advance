@@ -15,6 +15,7 @@ interface Emu {
   buttonUnpress(n: string): void;
   _llmSioAttach(): number;
   _llmSioEwramPtr(): number;
+  _llmSioSetProfile(id: number, arg: number): void;
   getMainLoopTimingMode(): number;
   getMainLoopTimingValue(): number;
   HEAPU32: Uint32Array;
@@ -27,12 +28,27 @@ const T6_FIELDS = ["expected", "done", "mismatch", "min", "max", "startLow", "da
   "histUnder", "histOver", "rawLast", "rxLast"] as const;
 const C_FIELDS = ["sent", "ok", "empty", "detached", "lost", "bad", "expect", "lastRx", "restarts", "t6Echo", "wdSiocnt"] as const;
 
+// Main ROM link test result (rom/src/ui/linktest.c, docs/m3/link-test.md), same address.
+const LBAL_MAGIC = 0x4c41424c; // "LBAL"
+const LBAL_FIELDS = ["magic", "version", "size", "phase", "rttN", "rttMin", "rttMax", "rttSum", "rttTimeouts",
+  "tputBytes", "tputFrames", "tputBps", "tputTxBytes", "echoBad", "runs", "chatQueued", "frame", "reserved"] as const;
+const LS_FIELDS = ["state", "epoch", "hostSession", "frame", "wordsTotal", "nullRx", "invalRx", "ffTotal", "dupRx", "gapRx",
+  "rxOverflow", "lqOverflow", "siRetryTotal", "siBurstEnd", "overlap", "probesForced", "wdResets",
+  "pktsRx", "pktsDup", "pktsOoo", "crcErr", "lenErr", "magicErr", "naksTx", "naksRx", "rewinds", "rto", "pktsTx", "pktsRetx",
+  "statusApplied", "statusRejected", "resyncs", "resyncOk", "linkLost", "nodevEnter", "nodevWords", "helloTx", "sessions",
+  "stateChanges", "isrCount", "isrCyclesTotal", "isrCyclesMax", "pingsTx", "pongsRx", "oqCount", "oqSent", "oqAccepted", "lastMsgId", "ackRestored"] as const;
+
 /** Reads the ROM's result struct from GBA EWRAM in the WASM heap (null if absent). */
 function readRomResult(emu: Emu, gbaAddr: number): Record<string, unknown> | null {
   const base = emu._llmSioEwramPtr();
   const off = gbaAddr - 0x02000000;
   if (!base || off < 0 || off + 0x130 > 0x40000 || off & 3) return null;
   const w = (i: number) => Atomics.load(emu.HEAPU32, ((base + off) >>> 2) + i) >>> 0;
+  if (w(0) === LBAL_MAGIC) {
+    const lt: Record<string, unknown> = Object.fromEntries(LBAL_FIELDS.map((k, i) => [k, w(i)]));
+    lt.link = Object.fromEntries(LS_FIELDS.map((k, i) => [k, w(LBAL_FIELDS.length + i)]));
+    return { addr: gbaAddr, present: true, kind: "linktest", ...lt };
+  }
   if (w(0) !== SIOT_MAGIC) return { addr: gbaAddr, magic: w(0), present: false };
   const t6 = (o: number) => ({
     ...Object.fromEntries(T6_FIELDS.map((k, i) => [k, w(o + i)])),
@@ -47,6 +63,47 @@ function readRomResult(emu: Emu, gbaAddr: number): Record<string, unknown> | nul
 }
 
 const errors: string[] = [];
+const profileLog: string[] = [];
+const PROFILE_IDS: Record<string, number> = { off: 0, rp2040: 1, "slow-slave": 2, noisy: 3, stale: 4, unplug: 5, "host-stall": 6 };
+const KEY_NAMES = new Set(["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "DOWN", "R", "L"]);
+
+/**
+ * M3 test hooks (docs/m3/t7.md). Timed by emulated frames (llm-sio emuFrames).
+ *   profile: "name:arg@frame;..."  e.g. "slow-slave:7@0" or "unplug:180@1500"
+ *   keys:    "frame:KEY[*n];..."   e.g. "120:SELECT;140:DOWN*9;240:A" (n presses 12 frames apart)
+ * Keys go through the core's buttonPress like the keyboard does; nothing is written to GBA memory.
+ */
+function runTestHooks(emu: Emu, rings: SioRings, pump: SioPump, profile: string, keys: string) {
+  type Ev = { f: number; run: () => void };
+  const evs: Ev[] = [];
+  for (const part of profile.split(";").map((x) => x.trim()).filter(Boolean)) {
+    const m = /^([a-z0-9-]+)(?::(\d+))?(?:@(\d+))?$/.exec(part);
+    if (!m || !(m[1] in PROFILE_IDS)) { errors.push(`bad profile ${part}`); continue; }
+    const id = PROFILE_IDS[m[1]], arg = Number(m[2] ?? 1), f = Number(m[3] ?? 0);
+    evs.push({ f, run: () => {
+      profileLog.push(`${m[1]}:${arg}@${rings.field(H.emuFrames)}`);
+      if (id === 6) pump.setHostStall(arg || 1); else { pump.setHostStall(0); emu._llmSioSetProfile(id, arg); }
+    } });
+  }
+  for (const part of keys.split(";").map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(\d+):([A-Z]+)(?:\*(\d+))?$/.exec(part);
+    if (!m || !KEY_NAMES.has(m[2])) { errors.push(`bad key ${part}`); continue; }
+    const n = Number(m[3] ?? 1);
+    for (let i = 0; i < n; i++) {
+      const f = Number(m[1]) + i * 12, k = m[2][0] + m[2].slice(1).toLowerCase(); // "Select", "A", "Down"
+      evs.push({ f, run: () => emu.buttonPress(k) });
+      evs.push({ f: f + 4, run: () => emu.buttonUnpress(k) });
+    }
+  }
+  evs.sort((a, b) => a.f - b.f);
+  const f0 = rings.field(H.emuFrames);
+  const tick = () => {
+    const f = (rings.field(H.emuFrames) - f0) >>> 0;
+    while (evs.length && evs[0].f <= f) evs.shift()!.run();
+    if (evs.length) setTimeout(tick, 4);
+  };
+  tick();
+}
 // Keep the last console lines (mGBA/Emscripten print there) for the status report.
 const consoleTail: string[] = [];
 for (const k of ["log", "warn", "error"] as const) {
@@ -88,6 +145,9 @@ async function boot() {
   const rings = new SioRings(emu.HEAPU32, emu._llmSioAttach());
   const pump = new SioPump(rings);
   pump.start();
+  const cfg0 = await invoke<{ sioProfile: string; keys: string }>("startup_config");
+  const q0 = new URLSearchParams(location.search);
+  runTestHooks(emu, rings, pump, q0.get("profile") ?? cfg0.sioProfile, q0.get("keys") ?? cfg0.keys);
   const bootMs = Math.round(performance.now() - t0);
 
   // Link LED (spec §7.1): error > data (rx/tx moved since last check, 15 Hz throttle) > off.
@@ -135,9 +195,10 @@ async function boot() {
         sio: {
           words: st.words, txOverrun: st.txOverrun, rxUnderrun: st.rxUnderrun,
           aborted: st.aborted, extClockStall: st.extClockStall, detachedXfers: st.detachedXfers,
-          lastLatency: st.lastLatency, loadDetaches: st.loadDetaches, ...rings.ringStats(),
+          lastLatency: st.lastLatency, loadDetaches: st.loadDetaches, noisyFlips: st.noisyFlips, staleRepeats: st.staleRepeats, ...rings.ringStats(),
         },
-        pump: { ...pump.counters, lastError: pump.lastError },
+        pump: { ...pump.counters, lastError: pump.lastError, stalls: pump.stalls },
+        profiles: profileLog,
         romResult: readRomResult(emu, cfg.romResultAddr ?? SIOT_DEFAULT_ADDR),
         mainLoop: [emu.getMainLoopTimingMode(), emu.getMainLoopTimingValue()],
         errors,

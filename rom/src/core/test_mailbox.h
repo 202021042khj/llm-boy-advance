@@ -65,6 +65,7 @@ typedef enum MbScene {
     SCENE_CHAT      = 2,      // spec 4.3, log from MB_CMD_LOG_APPEND
     SCENE_SETTINGS  = 3,      // spec 4.13
     SCENE_TEXT_PAGE = 4,      // test-only glyph sheet: STATUS + BODY text, no chrome logic
+    SCENE_LINK_TEST = 5,      // M3 Settings > Link test (ECHO); not reachable via MB_CMD_SET_SCENE checks
     SCENE_COUNT
 } MbScene;
 

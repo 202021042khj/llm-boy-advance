@@ -1498,6 +1498,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lba-bridge"
+version = "0.0.0"
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1567,6 +1571,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 name = "llm-boy-advance"
 version = "0.0.0"
 dependencies = [
+ "lba-bridge",
  "serde",
  "serde_json",
  "tauri",

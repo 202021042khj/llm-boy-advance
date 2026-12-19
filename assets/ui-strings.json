@@ -138,6 +138,11 @@
     "val.repeat.fast":    {"ko": "빠르게", "en": "Fast", "ja": "速い"},
     "lang.ko":            {"ko": "한국어", "en": "한국어", "ja": "한국어"},
     "lang.en":            {"ko": "English", "en": "English", "ja": "English"},
-    "lang.ja":            {"ko": "日本語", "en": "日本語", "ja": "日本語"}
+    "lang.ja":            {"ko": "日本語", "en": "日本語", "ja": "日本語"},
+    "settings.link_test":      {"ko": "링크 테스트", "en": "Link test", "ja": "リンクテスト"},
+    "settings.desc.link_test": {"ko": "에코로 처리량과 지연을 재요.", "en": "Echo test: throughput and latency.", "ja": "エコーで速度と遅延を測定。"},
+    "val.link_open":           {"ko": "열기", "en": "open", "ja": "開く"},
+    "status.link_test":        {"ko": "링크 테스트", "en": "Link test", "ja": "リンクテスト"},
+    "hint.link_test":          {"ko": "A 실행  SE 메시지  B 뒤로", "en": "A run  SE queue msg  B back", "ja": "A 実行  SE 送信  B 戻る"}
   }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "lba-bridge"
+version = "0.0.0"
+edition = "2021"
+description = "LLM Boy Advance bridge: LBA-Link v1 protocol (host side) and transports"
+build = "build.rs"
+
+[lib]
+name = "lba_bridge"
+path = "src/lib.rs"
+
+[features]
+default = []
+# RP2040 USB-CDC transport (compile-only in M3)
+hw = ["dep:serialport"]
+# Host-compiled ROM link layer (rom/src/link C code) for cross tests, deadlock tests and the fuzzer
+romsim = []
+
+[dependencies]
+serialport = { version = "4", optional = true, default-features = false }
+
+[dev-dependencies]

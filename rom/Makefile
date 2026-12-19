@@ -33,7 +33,7 @@ TARGET		:= llm-boy-advance
 BUILD		:= build
 endif
 
-SOURCES		:= src/core src/gfx src/text src/ui src/app gen
+SOURCES		:= src/core src/gfx src/text src/ui src/app src/link gen
 ifeq ($(TEST),1)
 SOURCES		+= test
 endif

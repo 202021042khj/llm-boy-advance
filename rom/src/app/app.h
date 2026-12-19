@@ -93,6 +93,9 @@ void chat_update(void);
 void settings_enter(u8 return_scene);
 void settings_update(void);
 void textpage_enter(void);
+void linktest_enter(void);
+void linktest_update(void);
+void linktest_publish(void);   // result struct for LBA_STATUS (every frame)
 void textpage_draw(const u8 *utf8, u32 len, u8 cut, u8 fg);
 
 #endif // LBA_APP_APP_H

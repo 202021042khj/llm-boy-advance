@@ -1,7 +1,7 @@
 // LLM Boy Advance - Settings-lite (spec 4.13): text size, language, theme, ...
 #include "app/app.h"
 
-enum { IT_SIZE, IT_LANG, IT_THEME, IT_GAMMA, IT_SPEED, IT_MOTION, IT_SOUND, IT_HINTS, IT_APPROVALS, IT_COUNT };
+enum { IT_SIZE, IT_LANG, IT_THEME, IT_GAMMA, IT_SPEED, IT_MOTION, IT_SOUND, IT_HINTS, IT_APPROVALS, IT_LINK_TEST, IT_COUNT };
 
 typedef struct Item { StrId label; StrId val0; u8 count; StrId desc; } Item;
 static const Item k_items[IT_COUNT] = {
@@ -14,6 +14,7 @@ static const Item k_items[IT_COUNT] = {
     { STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,           3, STR_SETTINGS_DESC_SOUND },
     { STR_SETTINGS_HINTS,        STR_VAL_ON,                  2, STR_SETTINGS_DESC_HINTS },
     { STR_SETTINGS_APPROVALS,    STR_VAL_APPROVALS_READS_AUTO,2, STR_COUNT },
+    { STR_SETTINGS_LINK_TEST,    STR_VAL_LINK_OPEN,           1, STR_SETTINGS_DESC_LINK_TEST },
 };
 
 #define ROW_Y(i)   (UI_BODY_Y + (i) * 12)
@@ -33,6 +34,7 @@ static u8 *item_value(u32 i)
     case IT_MOTION: return &g_set.motion;
     case IT_SOUND:  return &g_set.sound;
     case IT_HINTS:  return &g_set.hints;
+    case IT_LINK_TEST: { static u8 zero; zero = 0; return &zero; }
     default:        return &g_set.approvals;
     }
 }
@@ -53,7 +55,7 @@ static void draw_row(u32 i)
     const char *vs = S((StrId)(it->val0 + v));
     int w = text_width(vs, FONT_G9);
     text_draw(CANVAS_FIXED, VAL_RIGHT - w, y, vs, focus ? &val : &lab, 0);
-    if (focus) {
+    if (focus && it->count > 1) {
         text_draw(CANVAS_FIXED, VAL_RIGHT - w - 8, y, "\342\227\202", v > 0 ? &arr : &arr_dim, 0);            // U+25C2
         text_draw(CANVAS_FIXED, VAL_RIGHT + 2, y, "\342\226\270", v + 1 < it->count ? &arr : &arr_dim, 0);  // U+25B8
     }
@@ -113,6 +115,7 @@ void settings_update(void)
         draw_row(s_focus);
         draw_desc();
     }
+    if (s_focus == IT_LINK_TEST && (key_hit() & (KEY_A | KEY_RIGHT))) { app_set_scene(SCENE_LINK_TEST); return; }
     if (rep & KEY_LEFT) change(s_focus, -1);
     else if (rep & KEY_RIGHT) change(s_focus, +1);
     if (key_hit() & KEY_B) app_set_scene(s_return);

@@ -40,7 +40,12 @@ fn startup_config() -> serde_json::Value {
             None => t.parse().ok(),
         }
     });
-    serde_json::json!({ "reportSecs": secs, "reportExit": exit, "romResultAddr": rom_result_addr })
+    // M3 test hooks (docs/m3/t7.md): LBA_SIO_PROFILE="name:arg@frame;..." and
+    // LBA_KEYS="frame:KEY[*n];..." (emulated frames since boot).
+    let profile = std::env::var("LBA_SIO_PROFILE").unwrap_or_default();
+    let keys = std::env::var("LBA_KEYS").unwrap_or_default();
+    serde_json::json!({ "reportSecs": secs, "reportExit": exit, "romResultAddr": rom_result_addr,
+        "sioProfile": profile, "keys": keys })
 }
 
 /// Prints `LBA_STATUS {json}` (frontend fields + Rust link counters) to stdout.

@@ -1,0 +1,21 @@
+[package]
+name = "lba-bridge-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+lba-bridge = { path = "..", features = ["romsim"] }
+
+[[bin]]
+name = "link_exactly_once"
+path = "fuzz_targets/link_exactly_once.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
