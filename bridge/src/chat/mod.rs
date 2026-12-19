@@ -217,7 +217,7 @@ impl ChatEngine {
         // start the provider stream
         let (tx, rx) = channel();
         let cancel = CancellationToken::new();
-        let req = ChatRequest { model: model.name.clone(), system: Some(SYSTEM_PROMPT.into()), messages: g.history.clone(), max_tokens: Some(1024), temperature: Some(0.7), num_ctx: Some(8192) };
+        let req = ChatRequest { model: model.name.clone(), system: Some(SYSTEM_PROMPT.into()), messages: g.history.clone(), max_tokens: Some(4096), temperature: Some(0.7), num_ctx: Some(8192) };
         let p = model.provider.clone().unwrap();
         let ct = cancel.clone();
         self.rt.spawn(run_stream(p, req, ct, tx));
@@ -399,6 +399,14 @@ fn poll_turn(g: &mut Inner) {
     // finish the turn
     let t = g.turn.as_mut().unwrap();
     let stopped = t.stop_requested || t.stop == Some(StopReason::Cancelled);
+    // A reasoning model can spend the whole budget thinking and end with no answer text.
+    // Never end such a turn silently: put a visible note in the log instead.
+    if t.raw.is_empty() && !stopped && t.error.is_none() {
+        let note = if t.stop == Some(StopReason::MaxTokens) { "(no answer: reasoning used the token limit)" } else { "(no answer from model)" };
+        let b = g.next_block; g.next_block += 1; t.block_id = Some(b);
+        g.out.push((T_BLOCK_BEGIN, am::block_begin(CONV, b, t.turn_id, kind::MODEL, 0x02)));
+        let mut v = vec![]; t.stream.push(note, &mut v); t.pending.extend(v);
+    }
     let mut v = vec![]; t.stream.finish(&mut v); t.pending.extend(v);
     if t.block_id.is_some() { flush_appends(g, true); }
     let t = g.turn.take().unwrap();
@@ -424,7 +432,8 @@ fn poll_turn(g: &mut Inner) {
     }
     let mut reply = t.raw.clone();
     if stopped { reply.push_str(" [interrupted]"); }
-    if !t.raw.is_empty() { g.history.push(Message::text(Role::Assistant, reply)); }
+    // keep user/assistant alternation even when the model gave no text
+    g.history.push(Message::text(Role::Assistant, if t.raw.is_empty() { "[no answer]".into() } else { reply }));
     let dur = t.started.elapsed().as_secs() as u16;
     g.out.push((T_TURN_END, am::turn_end(t.turn_id, reason, t.usage_out.unwrap_or(t.tokens), 0, dur)));
     g.out.push((T_STATUS, am::status(t.turn_id, turn_state::IDLE, dur, 0, 0, "")));
