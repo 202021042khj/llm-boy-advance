@@ -99,3 +99,22 @@
   --rom-code-dim: #A5A5A5;
   --rom-reserved: #000000;
 }
+
+[data-theme="pocket"] {
+  --rom-paper: #FFFFFF;
+  --rom-paper-2: #F7EFE7;
+  --rom-paper-3: #7394EF;
+  --rom-rule: #9C947B;
+  --rom-ink-dim: #4A4231;
+  --rom-ink: #181010;
+  --rom-ink-hi: #3952B5;
+  --rom-accent: #F7B542;
+  --rom-accent-dim: #E76B39;
+  --rom-add: #52B56B;
+  --rom-add-bg: #D6EFD6;
+  --rom-del: #D64A5A;
+  --rom-del-bg: #F7D6D6;
+  --rom-stderr: #B54231;
+  --rom-code-dim: #29316B;
+  --rom-reserved: #101831;
+}

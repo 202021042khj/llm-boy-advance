@@ -32,11 +32,12 @@ typedef enum PalRole {
 // Theme ids: order of g_theme_pal[] in rom/gen/palettes.c.
 // File names: assets/themes/<file>.json, "index" field must equal the id.
 typedef enum ThemeId {
-    THEME_GRAPHITE      = 0,  // graphite.json (default)
+    THEME_GRAPHITE      = 0,  // graphite.json
     THEME_PAPER         = 1,  // paper.json
     THEME_PHOSPHOR      = 2,  // phosphor.json
     THEME_HIGH_CONTRAST = 3,  // high-contrast.json
-    THEME_COUNT         = 4
+    THEME_POCKET        = 4,  // pocket.json (default, design renewal 2026-12)
+    THEME_COUNT         = 5
 } ThemeId;
 
 // LCD gamma variant (Settings-lite "LCD gamma"). HARDWARE = c' = round(31*(c/31)^0.6).

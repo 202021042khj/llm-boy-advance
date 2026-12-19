@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko" data-theme="graphite">
+<html lang="ko" data-theme="pocket">
   <head>
     <meta charset="UTF-8" />
     <title>LLM Boy Advance</title>
@@ -8,44 +8,35 @@
   <body>
     <main id="stage">
       <div id="device" class="device">
-        <div class="shoulder left"><button class="tab" data-key="L" aria-label="L (A key)" title="L · A">L</button></div>
-        <div class="port" aria-label="Link port">
-          <span class="port-slot"></span><span id="led" class="led" data-state="off" title="Link"></span>
-        </div>
-        <div class="shoulder right"><button class="tab" data-key="R" aria-label="R (S key)" title="R · S">R</button></div>
+        <button class="b tab l" data-key="L" aria-label="L (A key)" title="L · A"></button>
+        <button class="b tab r" data-key="R" aria-label="R (S key)" title="R · S"></button>
 
         <div class="side left">
-          <div class="grip" aria-hidden="true"></div>
-          <div class="dpad-well">
-            <button class="nub up" data-key="Up" aria-label="Up (Arrow Up)" title="Up · ↑"></button>
-            <button class="nub left" data-key="Left" aria-label="Left (Arrow Left)" title="Left · ←"></button>
-            <button class="nub right" data-key="Right" aria-label="Right (Arrow Right)" title="Right · →"></button>
-            <button class="nub down" data-key="Down" aria-label="Down (Arrow Down)" title="Down · ↓"></button>
+          <div class="dpad">
+            <button class="b arm up" data-key="Up" aria-label="Up (Arrow Up)" title="Up · ↑"><em></em></button>
+            <button class="b arm left" data-key="Left" aria-label="Left (Arrow Left)" title="Left · ←"><em></em></button>
+            <span class="b hub" aria-hidden="true"></span>
+            <button class="b arm right" data-key="Right" aria-label="Right (Arrow Right)" title="Right · →"><em></em></button>
+            <button class="b arm down" data-key="Down" aria-label="Down (Arrow Down)" title="Down · ↓"><em></em></button>
           </div>
         </div>
 
-        <div class="screen-wrap">
-          <div class="surround"><canvas id="screen" width="240" height="160"></canvas></div>
-          <div class="text-keys">
-            <button class="tkey" data-key="Select" aria-label="Select (Right Shift)" title="SELECT · Right Shift">SELECT</button>
-            <button class="tkey" data-key="Start" aria-label="Start (Enter)" title="START · Enter">START</button>
-          </div>
-        </div>
+        <div class="screen-wrap"><canvas id="screen" width="240" height="160"></canvas></div>
 
         <div class="side right">
-          <div class="capsule">
-            <button class="face a" data-key="A" aria-label="A (X key)" title="A · X">A</button>
-            <button class="face b" data-key="B" aria-label="B (Z or Backspace)" title="B · Z / Backspace">B</button>
+          <button class="b face a" data-key="A" aria-label="A (X key)" title="A · X">A</button>
+          <button class="b face bb" data-key="B" aria-label="B (Z or Backspace)" title="B · Z / Backspace">B</button>
+          <div class="pills">
+            <div class="pk"><button class="b pill" data-key="Select" aria-label="Select (Right Shift)" title="SELECT · Right Shift"></button><span>SELECT</span></div>
+            <div class="pk"><button class="b pill" data-key="Start" aria-label="Start (Enter)" title="START · Enter"></button><span>START</span></div>
           </div>
         </div>
-
-        <div class="wordmark">LLM Boy Advance</div>
       </div>
       <footer id="strip" class="strip">
+        <span id="led" class="led" data-state="off" title="Link"></span>
         <span id="link-text">Link: —</span>
         <span id="fps">— fps</span>
         <span id="scale">—</span>
-        <span class="legend">↑↓←→ pad · X A · Z/⌫ B · A L · S R · Enter START · R-Shift SELECT</span>
       </footer>
     </main>
     <div id="status" hidden>loading...</div>

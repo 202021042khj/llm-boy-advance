@@ -135,8 +135,8 @@ void gfx_init(void)
     }
 
     // Palette: Graphite, emulator gamma, BG bank 0 + OBJ bank 0.
-    dma3_copy32(MEM_PAL, g_theme_pal[THEME_GRAPHITE][GAMMA_EMULATOR], 32 / 4);
-    dma3_copy32(MEM_PAL + 0x200, g_theme_pal[THEME_GRAPHITE][GAMMA_EMULATOR], 32 / 4);
+    dma3_copy32(MEM_PAL, g_theme_pal[THEME_POCKET][GAMMA_EMULATOR], 32 / 4);
+    dma3_copy32(MEM_PAL + 0x200, g_theme_pal[THEME_POCKET][GAMMA_EMULATOR], 32 / 4);
     s_pal_pending = 0;
     s_upq_head = s_upq_count = 0;
 

@@ -21,7 +21,7 @@ void app_set_title(const u8 *utf8, u32 len)
 
 void app_set_theme(u8 theme, u8 gamma)
 {
-    if (theme >= THEME_COUNT) theme = THEME_GRAPHITE;
+    if (theme >= THEME_COUNT) theme = THEME_POCKET;
     if (gamma >= GAMMA_COUNT) gamma = GAMMA_EMULATOR;
     g_set.theme = theme;
     g_set.gamma = gamma;
@@ -76,7 +76,7 @@ void app_init(void)
     g_set.sound = 1;
     g_set.hints = 0;
     g_set.approvals = 0;
-    app_set_theme(THEME_GRAPHITE, GAMMA_EMULATOR);
+    app_set_theme(THEME_POCKET, GAMMA_EMULATOR);
     app_set_speed(0);
     static const char k_title[] = "qwen2.5-coder:7b";
     app_set_title((const u8 *)k_title, sizeof(k_title) - 1);

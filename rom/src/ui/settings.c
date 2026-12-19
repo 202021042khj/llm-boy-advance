@@ -7,7 +7,7 @@ typedef struct Item { StrId label; StrId val0; u8 count; StrId desc; } Item;
 static const Item k_items[IT_COUNT] = {
     { STR_SETTINGS_TEXT_SIZE,    STR_VAL_SIZE_COMPACT,        3, STR_SETTINGS_DESC_TEXT_SIZE },
     { STR_SETTINGS_LANGUAGE,     STR_LANG_KO,                 3, STR_SETTINGS_DESC_LANGUAGE },
-    { STR_SETTINGS_THEME,        STR_VAL_THEME_GRAPHITE,      4, STR_SETTINGS_DESC_THEME },
+    { STR_SETTINGS_THEME,        STR_VAL_THEME_GRAPHITE,      THEME_COUNT, STR_SETTINGS_DESC_THEME },
     { STR_SETTINGS_LCD_GAMMA,    STR_VAL_GAMMA_EMULATOR,      2, STR_SETTINGS_DESC_LCD_GAMMA },
     { STR_SETTINGS_TYPING_SPEED, STR_VAL_SPEED_NATURAL,       3, STR_SETTINGS_DESC_TYPING_SPEED },
     { STR_SETTINGS_MOTION,       STR_VAL_MOTION_FULL,         2, STR_SETTINGS_DESC_MOTION },
@@ -41,7 +41,8 @@ static void draw_row(u32 i)
 {
     int y = ROW_Y(i);
     bool focus = (i == s_focus);
-    canvas_fill_rect(CANVAS_FIXED, 0, y, 240, 12, focus ? PAL_PAPER3 : PAL_PAPER);
+    canvas_fill_rect(CANVAS_FIXED, 0, y, 240, 12, PAL_PAPER);
+    if (focus) { pk_rect(3, y, 234, 12, PK_SKY); pk_frame(3, y, 234, 12, PK_TITLE); }
     static const TextStyle lab = { FONT_G9, PAL_INK, 0, 0 };
     static const TextStyle val = { FONT_G9, PAL_INK_HI, 0, 0 };
     static const TextStyle arr = { FONT_G9, PAL_ACCENT, 0, 0 };
@@ -61,7 +62,7 @@ static void draw_row(u32 i)
 static void draw_desc(void)
 {
     static const TextStyle d = { FONT_G9, PAL_INK_DIM, 0, 0 };
-    canvas_fill_rect(CANVAS_FIXED, 0, UI_INPUT_Y, 240, UI_INPUT_H, PAL_PAPER);
+    ui_input_field();
     StrId id = k_items[s_focus].desc;
     if (id != STR_COUNT) text_draw(CANVAS_FIXED, UI_TEXT_X, UI_INPUT_Y, S(id), &d, UI_TEXT_W);
 }
@@ -70,6 +71,7 @@ static void draw_all(void)
 {
     ui_clear_fixed();
     ui_status(S(STR_SETTINGS_TITLE), 0);
+    pk_rect(0, ROW_Y(IT_COUNT), 240, UI_RULE_Y - ROW_Y(IT_COUNT), PK_WHITE);
     for (u32 i = 0; i < IT_COUNT; i++) draw_row(i);
     ui_rule_and_hint(STR_HINT_SETTINGS);
     draw_desc();

@@ -43,6 +43,39 @@ static inline const char *S(StrId id) { return str_get((UiLang)g_set.lang, id); 
 void ui_status(const char *tab, const char *title);
 void ui_rule_and_hint(StrId hint);
 void ui_clear_fixed(void);
+void ui_input_field(void);
+
+// ui/pocket.c - "Pocket OS" chrome (design renewal 2026-12). Role aliases: the Pocket theme
+// fills these roles with the window/desk colours; other themes reuse the same roles.
+#define PK_WHITE    PAL_PAPER       // window interior, bevel highlight (nibble 0 = backdrop)
+#define PK_FACE     PAL_PAPER2      // raised face, taskbar, cards
+#define PK_SKY      PAL_PAPER3      // selection, user bubble
+#define PK_BEV      PAL_RULE        // bevel shadow
+#define PK_DARK     PAL_INK_DIM     // key caps, secondary text
+#define PK_INK      PAL_INK         // outlines, text
+#define PK_TITLE    PAL_INK_HI      // title band (blue in Pocket)
+#define PK_TITLE_HI PAL_PAPER3
+#define PK_TITLE_LO PAL_CODE_DIM
+#define PK_AMBER    PAL_ACCENT
+#define PK_ORANGE   PAL_ACCENT_DIM
+#define PK_GREEN    PAL_ADD
+#define PK_RED      PAL_DEL
+#define PK_DESK     PAL_CODE_DIM    // desktop navy
+#define PK_DEEP     PAL_RESERVED    // desk dither, drop shadow
+enum { PK_ICON_SPARK, PK_ICON_GEAR, PK_ICON_CROSS, PK_ICON_LINK, PK_ICON_COUNT };
+#define PK_ICON_NONE PK_ICON_COUNT
+typedef struct PkRect { s16 x, y, w, h; } PkRect;
+void pk_rect(int x, int y, int w, int h, u8 role);
+void pk_frame(int x, int y, int w, int h, u8 role);
+void pk_desk(int x, int y, int w, int h);
+void pk_bevel(int x, int y, int w, int h, bool up);
+void pk_icon(u8 icon, int x, int y, u8 c1, u8 c2);
+int  pk_text_bold(int x, int y, const char *s, u8 cut, u8 role);
+void pk_titlebar(int x, int y, int w, const char *title, u8 icon, bool close);
+PkRect pk_window(int x, int y, int w, int h, const char *title, u8 icon);
+void pk_button(int x, int y, int w, const char *label, const char *key, bool primary);
+void pk_taskbar(const char *hint, const char *tray);
+int  pk_logo_text(int x, int y, const char *utf8, u8 cut, int sc, int base, int ital, int track, u8 role);
 
 // ui/chatlog.c
 void chatlog_clear(void);

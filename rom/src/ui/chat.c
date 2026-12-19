@@ -7,6 +7,7 @@ void chat_enter(void)
     ui_clear_fixed();
     ui_status(S(STR_STATUS_CHAT), g_title);
     ui_rule_and_hint(STR_HINT_CHAT);
+    ui_input_field();
     static const TextStyle gut = { FONT_G9, PAL_ACCENT, 0, 0 };
     static const TextStyle ph = { FONT_G9, PAL_INK_DIM, 0, 0 };
     text_draw(CANVAS_FIXED, 2, UI_INPUT_Y, "\342\200\272", &gut, 0);          // '›'

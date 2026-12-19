@@ -2,6 +2,8 @@
 
 > 작성일: 2026-12-18. 7개 파트를 병렬로 작성해 합친 문서입니다 (원본: `docs/spec/parts/`).
 >
+> **디자인 리뉴얼 2026-12:** ROM 화면 룩을 "Pocket OS"(§4.0a, §5.1 Pocket 테마, 기본 테마)로, 베젤을 차콜 미니멀(§7.1)로 바꿨다. 시안: `docs/design/renewal/` (render.mjs `d3*`, png/d3_*.png, bezel-minimal.html).
+>
 > **리뷰 상태:** 적대적 리뷰와 수정을 마친 파트는 §0–2·§6–7, §5, §11–15입니다. §3–4(렌더링·화면), §8–9(프로토콜·에뮬레이터), §10(에이전트 런타임)은 사용자 요청으로 리뷰를 건너뛰었으므로 구현하면서 검증합니다.
 
 
@@ -402,11 +404,35 @@ LOG PLAN OUT qwen2.5-coder:7b  think ◐ ●
 A type  ST send  L/R pane  SEL menu
 ```
 
+### 4.0a Pocket OS 룩 (디자인 리뉴얼 2026-12, M4 화면의 목표 룩)
+
+§4.0의 좌표 골격은 그대로 두고 그 위에 입히는 스킨이다. 기준 렌더러는 `docs/design/renewal/render.mjs`의 `d3*` 함수, ROM 구현은 `rom/src/ui/pocket.c`(`pk_*`). 색은 모두 §5.1 역할로 칠하고, Pocket 테마가 그 역할에 아래 색을 채운다.
+
+| 요소 | 모양 | 역할(Pocket 색) |
+|---|---|---|
+| 데스크 | 남색 바탕, 4px 간격 점 디더(짝수/홀수 줄 2px 엇갈림) | code-dim(#26336E) + reserved(#141833) |
+| 창 | 1px ink 외곽선, 2px 아래·오른쪽 그림자, 볼록 베벨 face | ink, reserved, paper-2(#F3EFE4), 하이라이트 paper(#FFF), 그림자 rule(#A0977F) |
+| 타이틀 바 | 11px 파란 띠, 위 1px 하늘색·아래 1px 남색, 8×8 아이콘 + Galmuri7 굵게(1px 겹침) 흰 제목, 오른쪽 9×9 닫기 상자 | ink-hi(#3A56B5), paper-3, code-dim, paper |
+| 버튼 | 14px, ink 외곽선, face(기본) 또는 앰버(주 버튼), 왼쪽에 어두운 키캡(`A`, `ST`) | paper-2 / accent(#F4B53F), 아래·오른쪽 accent-dim(#E5683B) 또는 rule, 키캡 ink-dim |
+| 작업 표시줄 | HINT 영역(y146–159): 위 1px ink, face 띠, 힌트 토큰 `KEY 설명`을 어두운 키캡 + 설명으로, 오른쪽 오목 트레이(링크 아이콘 + 버전/상태) | ink, paper-2, ink-dim, add |
+| STATUS | 최대화된 창의 타이틀 바(y0–10) + y11 ink 선. 탭명 굵게, `·` 뒤 모델명, 링크 아이콘 x229 | 위 타이틀 바와 같음 |
+| 본문 | 흰 창 내부. 사용자 글 ink-hi(파랑), 모델 글 ink, 시스템 ink-dim | paper |
+| INPUT | face 위 오목 입력 칸 | paper-2, rule/paper 베벨 |
+| 선택 행 | 하늘색 채움 + 1px 파란 테두리 | paper-3, ink-hi |
+| 아바타 (M4) | 16×16 픽셀 아이콘: 사용자(오른쪽, 하늘색 말풍선 옆), 모델 로봇(왼쪽) | ink, paper-2, paper-3, accent-dim |
+| 도구 호출 미니 창 (M4) | 13px 높이 face 카드, ink 외곽선, 8×8 파일/연필/터미널 아이콘 + 파란 굵은 동사(`READ`) + 경로 + 결과 체크(add) | paper-2, ink, ink-hi, add |
+| 승인 모달 (M4) | 화면 아래쪽 `pk_window`(제목 `APPROVE EDIT?` + 연필 아이콘), 안에 흰 diff 칸(− del, + add, 오른쪽 `+3 −5` rule), 주 버튼 `A YES`, 보조 `B NO`, `R 길게=항상` 안내 | §4.7 동작 그대로 |
+
+- 부팅 화면은 데스크 + 지평선(y112 하늘색 1px, 아래로 3px 간격 파랑/남색 줄무늬) + 로봇 마스코트(2x) + 로고 + `WELCOME` 창(`boot.welcome`, `ST START` 주 버튼, `SE MENU`) + 작업 표시줄(`hint.boot`, 트레이에 ROM 버전).
+- 로고(오리지널 워드마크): `LLM BOY`는 Galmuri11 2배, 굵게, 기울임(기준선 위 3px마다 1px), 3회 가로 겹침, 남색 8방향 외곽선 + deep 그림자(2,3), 흰색. 아래 2px 주황 선(x52–207, y46), `ADVANCE`는 Galmuri9 굵게 정자체 자간 +1, 흰색. 런타임에 FIXED 캔버스로 그리므로 별도 타일/VRAM을 쓰지 않는다. `POCKET OS` 문구는 쓰지 않는다.
+- 다른 테마(Graphite, Paper 등)도 같은 레이아웃을 같은 역할로 그린다. 로고 면색만 Pocket 외 테마에서 ink-hi로 바꾼다.
+- M1 반영 범위: 부팅, STATUS/INPUT/HINT 크롬, Settings-lite 리스트. 아바타·말풍선·도구 미니 창·승인 모달·Settings 아이콘 격자는 M4에서 이 표대로 만든다.
+
 ### 4.1 부팅 / 타이틀 (브리지 상태)
 
 | 영역 | (x,y,w,h) | 내용 |
 |---|---|---|
-| 워드마크 | (12,18,216,30) | 본문 컷(Galmuri9)으로 `LLM Boy Advance`를 2배 최근접 확대. ink-hi. 끝에 앰버 2×2 점. 로고·기기 형상은 쓰지 않는다(결정 #8) |
+| 워드마크 | (12,18,216,30) | §4.0a 로고(오리지널 워드마크 `LLM BOY` / `ADVANCE`)로 대체(디자인 리뉴얼 2026-12). Nintendo 로고·기기 형상은 쓰지 않는다(결정 #16) |
 | 태그라인 | (12,52,216,12) | ink-dim `boot.tagline`(ja 20자 × 10px = 200px) |
 | 링크 다이어그램 | (12,66,216,16) | 추상 칩 글리프(사각형 + 핀 줄) → BG1 케이블 라인 → 호스트 글리프. 패킷 OBJ 4개가 이동 |
 | 체크리스트 | (12,84,216,60) | 5행 × 12px. 라벨 x12(w60, Galmuri9), 상태 글리프 x74, 값 x86–228(142px). 행: `boot.row.link` / `bridge` / `local` / `cloud` / `workspace` |
@@ -1021,7 +1047,7 @@ A type  ST queue  SEL menu
 |---|---|---|---|
 | 표시 | Text size | `Compact 7 / Normal 9 / Large 11` | 새 `CAPS`(text_px, line_px, rows, code_cols) → Rust가 보이는 기록을 다시 줄바꿈해 재전송 |
 | | UI language | `한국어 / English / 日本語` | `CAPS.ui_lang` |
-| | Theme | `Graphite / Paper / Phosphor / High contrast` | — |
+| | Theme | `Graphite / Paper / Phosphor / High contrast / Pocket` (기본 Pocket, 디자인 리뉴얼 2026-12) | — |
 | | LCD gamma | `Emulator / GBA hardware` | — |
 | | Typing speed | `Natural / Fast / Instant` | — |
 | | Motion | `Full / Reduced` | — |
@@ -1086,7 +1112,7 @@ Changes rows 10 → 12. History re-wraps.
 
 RGB555 u16 = `r | g<<5 | b<<10`. 팔레트 교체는 VBlank ISR에서만 한다.
 
-| idx | 역할 | Graphite(기본) rgb5 → hex → u16 | Paper(비백라이트/주간) rgb5 → hex → u16 |
+| idx | 역할 | Graphite rgb5 → hex → u16 | Paper(비백라이트/주간) rgb5 → hex → u16 |
 |---|---|---|---|
 | 0 | paper / backdrop | 4,3,3 #211818 0x0C64 | 28,27,24 #E7DEC6 0x637C |
 | 1 | paper-2 (상태 바, 시트, 카드, 키캡) | 6,5,5 #312929 0x14A6 | 25,24,21 #CEC6AD 0x5719 |
@@ -1104,6 +1130,8 @@ RGB555 u16 = `r | g<<5 | b<<10`. 팔레트 교체는 VBlank ISR에서만 한다.
 | 13 | stderr | 25,16,14 #CE8473 0x3A19 | 18,6,5 #943129 0x14D2 |
 | 14 | code-dim (문맥 행) | 16,14,13 #847363 0x35D0 | 13,12,10 #6B6352 0x298D |
 | 15 | 예약 (테마별) | — | — |
+
+- **Pocket**(기본, 디자인 리뉴얼 2026-12, `assets/themes/pocket.json`, ThemeId 4): §4.0a의 창/데스크 색을 역할에 채운다. paper #FFFFFF · paper-2 #F3EFE4 · paper-3 #7393F2 · rule #A0977F · ink-dim #4B4535 · ink #17140F · ink-hi #3A56B5 · accent #F4B53F · accent-dim #E5683B · add #55B26A · add-bg #D3EFD6 · del #D8485A · del-bg #F6D3D6 · stderr #B5452E · code-dim #26336E(데스크) · reserved #141833(디더, 그림자). Graphite·Paper·Phosphor·High contrast는 선택지로 남는다.
 
 - **Phosphor**(선택): paper #0B0F0C, paper-2 #16201A, rule #2E4A38, ink-dim #6E8F78, ink #D8F0DC, accent #7CFC8A, add #3FBF5A, del #FF4D4D.
 - **High contrast**: 배경 흑, 텍스트 백, accent (31,31,0), del (31,8,8).
@@ -1462,27 +1490,24 @@ ROM은 かな OSK 레이어의 preedit(히라가나 읽기, 최대 32자)를 보
 
 ## 7. 베젤 셸 & 설정 모달 (Tauri v2 웹뷰)
 
-### 7.1 베젤 (오리지널 디자인)
-- **실루엣**: 가로 슬래브, 모서리 14px **챔퍼**. 좌측 요철 그립 리지가 있는 비대칭형. 둥근 날개형 휴대기 윤곽은 피한다.
-- **재질**: 무광 웜 그래파이트(`--color-shell`), 1px 엣지 하이라이트. 광택, 그라디언트, 글로우 없음. Day shell 옵션.
+### 7.1 베젤 (오리지널 디자인, 차콜 미니멀 — 디자인 리뉴얼 2026-12)
+시안: `docs/design/renewal/bezel-minimal.html`. 구현: `app/index.html`, `app/src/styles/bezel.css`.
+- **몸체**: 차콜 `#2b2c2f` 단색. 위·아래 변은 평평하고 모서리만 둥글다(반경 40px). 은은한 그림자 1개(`0 20px 32px -22px rgba(0,0,0,.45)`). 몸체 위에는 워드마크·그립·포트·LED·장식을 **아무것도 두지 않는다**.
 - **화면**
-  - 240×160 `<canvas>`를 **정수 배율**(2–6x), `image-rendering: pixelated`.
-  - `s = floor(min((winW-296)/240, (winH-112)/160))`, 범위 2..6. 기본 3x(720×480).
-  - 16px 평면 스크린 서라운드. 선택적 LCD 격자(1px, 12%, 기본 off). 선택적 mGBA 색 보정(기본 off).
-- **컨트롤** (모두 실제 `<button>`, aria-label, 포커스 링 2px 앰버 오프셋 2px, 600ms 호버 툴팁에 키 매핑 표시)
-  - 좌측: 원형 웰 안에 **분리된 4개 D-pad 너브**.
-  - 우측: **A 위 B 아래 세로 캡슐**. A 각인은 앰버.
-  - 화면 아래: 사각 텍스트 키 `START`, `SELECT`.
-  - 상단: 평평한 L/R 탭.
-  - **상단 링크 포트 + LED**(시그니처): off / data(비-idle 패킷마다 깜빡, 15Hz 스로틀. idle 워드만 오가면 깜빡이지 않음) / 승인 대기 앰버 펄스 1.2초 / 오류 적색. reduced motion에서는 고정색. COM 전송 사용 중이면 LED 옆에 `COM3` 같은 포트명을 모노로 표시.
-- **누름 피드백**: 포인터 `:active`는 `scale(.97)`, 100ms OUT. **키보드 입력은 애니메이션 없이 즉시 눌림 표시**.
-- **각인**: 셸 하단 좌측에 `LLM Boy Advance` 워드마크(톤온톤, 픽셀 페이스 2x).
-- **상태 스트립**(기기 아래 32px)
-  - 브리지 점 + 텍스트(`Bridge: OK · 3 local runtimes`), 전송 종류(`Emulator` / `COM3`), `[L]/[C]` 모델 칩, 워크스페이스 경로(모노), `PC keys` 토글 상태, 현재 입력 언어(`EN`/`한`/`かな`).
-  - **승인 대기 필**: 읽기 전용 미러, 클릭 동작 없음. `Answer on the console (A/B)` 안내 뒤에 현재 매핑된 PC 키(기본 `X/Z`)를 표시한다.
-- **툴바**(우상단): `⌨ PC keys`(눌림 상태와 라벨), 기어(Ctrl+,), 스크린샷, 팝아웃 패널(diff나 출력 전문. 텍스트 전용 렌더, 에뮬레이터 입력 권한 없는 별도 창).
-- **반응형**: 폭 900 미만이면 2x로 내리고 스트립을 2줄로. 760 미만이거나 2x가 안 들어가면 베젤을 숨기고 화면과 32px 상단 바만. `Ctrl+F`는 화면 전용 보기.
-- **금지**: Nintendo 마크, 로고, `GAME BOY`/`ADVANCE`/`GBA` 문구(제품 UI 표기로), 전원 LED나 스피커 그릴 복제, 원본 배색.
+  - 240×160 `<canvas>`를 **정수 배율**(2–6x), `image-rendering: pixelated`, 모서리 3px.
+  - 좌우 각 112px 컨트롤 영역, 위아래 24px 몸체 여백, 몸체 위 8px L/R 탭, 아래 28px 상태 스트립.
+  - `s = floor(min((winW-224)/240, (winH-84)/160))`, 범위 2..6. 기본 창 720×420에서 2x(실제 휴대기에 가까운 크기). 사용자가 창을 키우면 배율이 올라간다.
+- **컨트롤** (모두 실제 `<button>`, aria-label, 툴팁에 키 매핑 표시). 반투명 흰색 `rgba(255,255,255,.22)` + `backdrop-filter: blur(6px)`, 호버 .30, 눌림 .44. 반투명과 블러는 이 버튼에만 허용한다.
+  - 좌측: **하나의 + 모양 D-pad**(팔 26px, 끝 둥글기 6px). 팔마다 짧은 홈 1개(위·아래 팔은 세로 2×12px, 좌·우 팔은 가로 12×2px, `rgba(0,0,0,.28)`).
+  - 우측: 둥근 **A(위·오른쪽)/B(아래·왼쪽)** 42px, 글자는 버튼 안(흰 55%).
+  - 우측 아래: **SELECT / START** 알약(30×9px), 작은 라벨(7px, 자간 .14em, 흰 42%)을 알약 아래에.
+  - 상단: **L/R 탭**은 몸체보다 약간 어두운 단색(`#232427`, 눌림 `#3a3b3f`) 80×8px로 위 변에 붙인다(떠 보이지 않게, 반투명 아님).
+  - 포커스 링: 2px 흰 60%, 오프셋 2px.
+- **누름 피드백**: 포인터 `:active`는 배경 .44 + `scale(.96)` 80ms OUT(D-pad 팔은 크기 변화 없음). **키보드/게임패드 입력은 애니메이션 없이 즉시** `.held`로 같은 눌림색.
+- **상태 스트립**(몸체 아래 28px, 페이지 배경 위 회색 작은 글씨): 링크 LED 점(off / data / approval / error, 이전 상단 LED를 여기로 옮김) + `Link:` 텍스트, fps, 배율. M3+에서 브리지 상태, `[L]/[C]` 모델 칩, 워크스페이스, PC keys, 입력 언어, **승인 대기 필**(읽기 전용, `Answer on the console (A/B)` + 매핑 키)을 같은 줄 스타일로 덧붙인다.
+- **툴바**: 몸체 위에는 두지 않는다. 기어(Ctrl+,), 스크린샷, 팝아웃 패널은 창 메뉴/단축키로 제공한다(M3+).
+- **반응형**: 2x와 베젤이 들어가지 않으면 베젤을 숨기고 화면 + 28px 스트립만. `Ctrl+F`는 화면 전용 보기.
+- **금지**: Nintendo 마크, 로고, `GAME BOY`/`ADVANCE`/`GBA` 문구(제품 UI 표기로), 원본 기기 실루엣·배색, 전원 LED나 스피커 그릴 복제. 몸체에 그라디언트·광택·글로우 없음(반투명/블러는 버튼만).
 - **창 최소화**: mGBA는 최소화 중 프레임을 돌리지 않는다(M0 확인). 이 동안 ROM은 정지한다. 프론트가 `visibilitychange`로 Rust에 `paused`를 알리고, Rust는 그 신호가 있을 때만 링크 무응답을 "일시정지"로 처리한다(오류 카드 없음, 대기 중 승인 유지, 복귀 시 `RESYNC`). 신호 없이 끊긴 경우는 일반 링크 끊김이다.
 
 **키 매핑**

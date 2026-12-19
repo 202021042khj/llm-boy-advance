@@ -90,7 +90,7 @@ local CUT = { g7 = 0, g9 = 1, g11 = 2, mono7 = 3, mono9 = 4 }
 local ARG_NAMES = {
   SET_SCENE  = { { BOOT = 1, CHAT = 2, SETTINGS = 3, TEXT_PAGE = 4 } },
   LOG_APPEND = { ROLE },
-  SET_THEME  = { { graphite = 0, paper = 1, phosphor = 2, high_contrast = 3 },
+  SET_THEME  = { { graphite = 0, paper = 1, phosphor = 2, high_contrast = 3, pocket = 4 },
                  { emulator = 0, hardware = 1 } },
   SET_CUT    = { CUT },
   SET_LANG   = { { ko = 0, en = 1, ja = 2 } },

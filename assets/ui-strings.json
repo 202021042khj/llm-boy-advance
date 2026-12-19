@@ -9,6 +9,7 @@
     {"prefix": "boot.row.",      "cut": "galmuri9", "max_px": 60},
     {"prefix": "boot.tagline",   "cut": "galmuri9", "max_px": 216},
     {"prefix": "boot.update_app","cut": "galmuri9", "max_px": 216},
+    {"prefix": "boot.welcome",   "cut": "galmuri9", "max_px": 136},
     {"prefix": "settings.",      "cut": "galmuri9", "max_px": 104},
     {"prefix": "settings.desc.", "cut": "galmuri9", "max_px": 222},
     {"prefix": "val.",           "cut": "galmuri9", "max_px": 110},
@@ -27,6 +28,7 @@
     "boot.row.local":     {"ko": "로컬", "en": "local", "ja": "ローカル"},
     "boot.row.cloud":     {"ko": "클라우드", "en": "cloud", "ja": "クラウド"},
     "boot.row.workspace": {"ko": "작업폴더", "en": "workspace", "ja": "作業フォルダ"},
+    "boot.welcome":       {"ko": "START를 눌러 시작", "en": "Press START to begin", "ja": "STARTで はじめる"},
     "boot.update_app":    {"ko": "앱을 업데이트하세요", "en": "update app", "ja": "アプリを更新してください"},
     "hint.boot":          {"ko": "START 시작  SELECT 설정", "en": "START go  SELECT setup", "ja": "START 開始  SELECT 設定"},
 
@@ -116,6 +118,7 @@
     "val.theme.paper":    {"ko": "페이퍼", "en": "Paper", "ja": "ペーパー"},
     "val.theme.phosphor": {"ko": "형광", "en": "Phosphor", "ja": "蛍光"},
     "val.theme.high_contrast": {"ko": "고대비", "en": "High contrast", "ja": "ハイコントラスト"},
+    "val.theme.pocket":   {"ko": "포켓", "en": "Pocket", "ja": "ポケット"},
     "val.gamma.emulator": {"ko": "에뮬레이터", "en": "Emulator", "ja": "エミュレータ"},
     "val.gamma.hardware": {"ko": "GBA 실기", "en": "GBA hardware", "ja": "GBA実機"},
     "val.speed.natural":  {"ko": "자연스럽게", "en": "Natural", "ja": "自然"},
