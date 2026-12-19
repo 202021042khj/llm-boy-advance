@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "LLM Boy Advance", "width": 1040, "height": 640 }],
+    "windows": [{ "label": "main", "title": "LLM Boy Advance", "width": 720, "height": 420, "minWidth": 480, "minHeight": 348, "resizable": true }],
     "security": {
       "headers": {
         "Cross-Origin-Opener-Policy": "same-origin",

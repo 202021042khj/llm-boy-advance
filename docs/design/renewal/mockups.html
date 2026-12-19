@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>LLM Boy Advance — 디자인 리뉴얼 시안</title>
+<style>
+  :root { --ink:#1d1b18; --mute:#6f675c; --paper:#f4f1ea; --line:#ddd5c6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font: 15px/1.6 -apple-system, "Apple SD Gothic Neo", "Pretendard", system-ui, sans-serif; }
+  header, section { max-width: 1320px; margin: 0 auto; padding: 0 32px; }
+  header { padding-top: 56px; padding-bottom: 24px; }
+  h1 { font-size: 40px; line-height:1.1; letter-spacing:-.02em; margin:0 0 12px; }
+  h2 { font-size: 26px; letter-spacing:-.01em; margin: 64px 0 6px; }
+  h3 { font-size: 18px; margin: 0 0 4px; }
+  .lede { color: var(--mute); max-width: 760px; }
+  .eyebrow { font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing:.12em; text-transform:uppercase; color:#b4552f; }
+  .dir { border-top: 1px solid var(--line); padding-top: 28px; margin-top: 36px; }
+  .dir-head { display:grid; grid-template-columns: 1fr 360px; gap: 32px; align-items:start; }
+  .shots { display:grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+  .shot img { width:100%; aspect-ratio: 3/2; image-rendering: pixelated; display:block; border-radius: 4px; box-shadow: 0 1px 0 #fff inset, 0 8px 24px -12px rgba(0,0,0,.35); }
+  .shot figcaption { font-size: 12px; color: var(--mute); margin-top: 6px; }
+  .pal { display:flex; flex-wrap:wrap; gap:3px; margin-top: 10px; }
+  .pal i { width: 20px; height: 20px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .note { font-size: 13px; color: var(--mute); }
+  ul.tight { margin: 6px 0 0; padding-left: 18px; } ul.tight li { margin: 2px 0; }
+  table { width:100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+  th, td { text-align:left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing:.06em; color: var(--mute); font-weight:600; }
+  .x1 { font-size: 13px; color: var(--mute); }
+  footer { max-width:1320px; margin: 64px auto 80px; padding: 0 32px; color: var(--mute); font-size: 13px; }
+
+  /* ================= BEZELS ================= */
+  .bezel-row { margin-top: 24px; }
+  .fit { width: 100%; overflow: hidden; display:flex; justify-content:center; padding: 30px 0 50px; }
+  .fit > .dev { transform-origin: top center; flex: none; }
+  .stage-bg.dark .fit { filter: drop-shadow(0 30px 28px rgba(0,0,0,.55)) drop-shadow(0 4px 4px rgba(0,0,0,.4)); }
+  .stage-bg { border-radius: 18px; margin-top: 14px; }
+  .stage-bg.light { background: radial-gradient(120% 90% at 50% 10%, #fbfaf7 0%, #e6e0d4 100%); }
+  .stage-bg.dark  { background: radial-gradient(120% 90% at 50% 10%, #3a3d42 0%, #17181b 100%); }
+  .stage-bg.sage  { background: radial-gradient(120% 90% at 50% 10%, #f0efe6 0%, #d3d5c8 100%); }
+  .screen { width: 720px; height: 480px; image-rendering: pixelated; display:block; }
+  .glass { position: relative; }
+  .glass::after { /* glass reflection */
+    content:""; position:absolute; inset:0; pointer-events:none; border-radius: inherit;
+    background: linear-gradient(125deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 28%, rgba(255,255,255,0) 29%, rgba(255,255,255,0) 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), inset 0 2px 10px rgba(0,0,0,.5);
+  }
+  .noise::before { /* moulded plastic micro texture */
+    content:""; position:absolute; inset:0; border-radius: inherit; pointer-events:none; opacity:.22; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .55 0'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+  }
+
+  /* ---------- A. PEBBLE (ivory + coral) ---------- */
+  .pebble { position:relative; width: 1240px; height: 700px; border-radius: 120px 300px 300px 120px / 120px 330px 330px 120px;
+    background:
+      radial-gradient(140% 110% at 50% -10%, #fffdf8 0%, #f3ede1 45%, #e2d9c8 80%, #cfc4b0 100%);
+    box-shadow:
+      inset 0 3px 2px rgba(255,255,255,.9), inset 0 -14px 30px rgba(120,96,64,.22), inset 0 0 0 1px rgba(120,100,70,.25),
+      0 2px 0 #b9ad97, 0 40px 60px -20px rgba(60,40,20,.45), 0 14px 18px -8px rgba(60,40,20,.25); }
+  .pebble .seam { position:absolute; inset: 14px; border-radius: 108px 288px 288px 108px / 108px 318px 318px 108px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), inset 0 0 0 2px rgba(150,130,100,.18); pointer-events:none; }
+  .pebble .lens { position:absolute; left: 70px; top: 70px; width: 820px; height: 560px; border-radius: 46px;
+    background: linear-gradient(180deg, #2a2826, #1b1a19); padding: 40px 50px;
+    box-shadow: inset 0 0 0 1px #000, inset 0 2px 0 rgba(255,255,255,.08), 0 -1px 0 rgba(120,100,70,.35), 0 2px 0 rgba(255,255,255,.9); }
+  .pebble .lens .glass { border-radius: 6px; overflow:hidden; box-shadow: 0 0 0 2px #0d0c0b; }
+  .pebble .print { position:absolute; left: 50px; bottom: 12px; font: 600 13px/1 ui-monospace, Menlo, monospace; letter-spacing:.3em; color:#8c8478; }
+  .pebble .print b { color:#e07a4f; font-weight:700; }
+  .pebble .led { position:absolute; right: 52px; bottom: 15px; width: 9px; height: 9px; border-radius:50%; background: radial-gradient(circle at 35% 35%, #d6ffd9, #44c768 60%, #1d7a3a); box-shadow: 0 0 10px #50e07a; }
+  .pebble .ledlbl { position:absolute; right: 68px; bottom: 12px; font: 600 10px/1 ui-monospace, Menlo, monospace; color:#6f6a62; letter-spacing:.2em; }
+  /* d-pad: rubber cross in a dished well */
+  .well { position:absolute; border-radius:50%;
+    background: radial-gradient(circle at 50% 40%, #e2d9c7 0%, #efe8db 60%, #f7f2e8 100%);
+    box-shadow: inset 0 6px 12px rgba(110,90,60,.28), inset 0 -2px 2px rgba(255,255,255,.9), 0 1px 0 rgba(255,255,255,.9); }
+  .pebble .well.dp { left: 950px; top: 70px; width: 160px; height: 160px; }
+  .cross { position:absolute; left: 50%; top: 50%; width: 120px; height: 120px; transform: translate(-50%,-50%); }
+  .cross i { position:absolute; background: linear-gradient(180deg, #4a4642, #2c2a28); border-radius: 7px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 4px 0 #1a1918, 0 6px 8px rgba(0,0,0,.35); }
+  .cross i.h { left: 0; top: 40px; width: 120px; height: 40px; }
+  .cross i.v { left: 40px; top: 0; width: 40px; height: 120px; }
+  .cross i.c { left: 44px; top: 44px; width: 32px; height: 32px; border-radius: 50%; background: radial-gradient(circle at 50% 60%, #26241f, #3a3733); box-shadow: inset 0 2px 4px rgba(0,0,0,.6); z-index:2; }
+  .cross b { position:absolute; z-index:3; width: 0; height: 0; border: 7px solid transparent; opacity:.5; }
+  .cross b.u { left: 53px; top: 10px; border-bottom-color: #8a857d; }
+  .cross b.d { left: 53px; bottom: 10px; border-top-color: #8a857d; }
+  .cross b.l { top: 53px; left: 10px; border-right-color: #8a857d; }
+  .cross b.r { top: 53px; right: 10px; border-left-color: #8a857d; }
+  .rb { position:absolute; width: 76px; height: 76px; border-radius:50%;
+    background: radial-gradient(circle at 38% 30%, #ffb79a 0%, #ea7a52 45%, #c4552f 100%);
+    box-shadow: inset 0 -4px 6px rgba(90,20,0,.35), inset 0 2px 1px rgba(255,255,255,.5), 0 5px 0 #8f3a1e, 0 9px 12px rgba(80,30,10,.4); }
+  .rb::after { content: attr(data-k); position:absolute; left: 50%; top: calc(100% + 16px); transform: translateX(-50%); font: 700 13px/1 ui-monospace, Menlo, monospace; color: #8c8478; letter-spacing:.1em; }
+  .rb.mute { background: radial-gradient(circle at 38% 30%, #fffaf0 0%, #e8dfcd 50%, #c9bda6 100%); box-shadow: inset 0 -4px 6px rgba(90,70,30,.25), inset 0 2px 1px #fff, 0 5px 0 #a99b82, 0 9px 12px rgba(80,60,30,.3); }
+  .pebble .wellb { left: 940px; top: 300px; width: 186px; height: 186px; }
+  .pebble .rb.a { left: 1022px; top: 318px; }
+  .pebble .rb.b { left: 952px; top: 390px; }
+  .pill { position:absolute; width: 62px; height: 18px; border-radius: 10px; transform: rotate(-22deg);
+    background: linear-gradient(180deg, #5a5650, #33302c); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 3px 0 #1d1c1a, 0 5px 6px rgba(0,0,0,.3); }
+  .pill span { position:absolute; top: 28px; left: 0; width:100%; text-align:center; font: 600 10px/1 ui-monospace, Menlo, monospace; color:#8c8478; letter-spacing:.15em; transform: rotate(22deg); }
+  .pebble .pill.sel { left: 960px; top: 560px; } .pebble .pill.st { left: 1040px; top: 560px; }
+  .grille { position:absolute; display:grid; gap: 9px; }
+  .grille i { width: 8px; height: 8px; border-radius:50%; background: radial-gradient(circle at 50% 35%, #3b342a, #6e6252); box-shadow: 0 1px 0 rgba(255,255,255,.85); }
+  .pebble .grille { left: 1150px; top: 250px; grid-template-columns: repeat(3, 8px); }
+
+  /* ---------- B. SLAB (graphite anodized, chamfered, screws) ---------- */
+  .slab { position:relative; width: 1260px; height: 690px;
+    clip-path: polygon(48px 0, calc(100% - 140px) 0, 100% 140px, 100% calc(100% - 48px), calc(100% - 48px) 100%, 48px 100%, 0 calc(100% - 48px), 0 48px); }
+  .slab .body { position:absolute; inset:0;
+    background:
+      repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, rgba(0,0,0,.03) 1px 3px),
+      linear-gradient(160deg, #4b4e54 0%, #35383d 40%, #2a2c30 100%); }
+  .slab .edge { position:absolute; inset:0; pointer-events:none;
+    clip-path: inherit; box-shadow: inset 0 2px 0 rgba(255,255,255,.22), inset 2px 0 0 rgba(255,255,255,.12), inset 0 -3px 0 rgba(0,0,0,.45), inset -2px 0 0 rgba(0,0,0,.3); }
+  .slab .chamfer { position:absolute; right: 0; top: 0; width: 140px; height: 140px; background: linear-gradient(225deg, transparent 0 99px, #e86a2a 99px 112px, transparent 112px); opacity:.95; }
+  .slab .chamfer::after { content:""; position:absolute; right: 0; top:0; width:140px; height:140px; background: linear-gradient(225deg, rgba(255,255,255,.35) 0 2px, transparent 2px); }
+  .slab .deck { position:absolute; left: 250px; top: 64px; width: 790px; height: 562px; border-radius: 10px;
+    background: #121315; box-shadow: inset 0 0 0 1px #000, 0 1px 0 rgba(255,255,255,.12), 0 -1px 0 rgba(0,0,0,.6); padding: 34px 35px 48px; }
+  .slab .deck .glass { border-radius: 2px; overflow:hidden; }
+  .slab .deck .meta { position:absolute; left: 35px; right: 35px; bottom: 16px; display:flex; justify-content:space-between; font: 600 11px/1 ui-monospace, Menlo, monospace; color:#6b6f77; letter-spacing:.24em; }
+  .slab .deck .meta b { color:#e86a2a; }
+  .screw { position:absolute; width: 22px; height: 22px; border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #a9adb4, #5d6168 70%, #3a3d42);
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.15), inset 0 -2px 3px rgba(0,0,0,.4); }
+  .screw::after { content:""; position:absolute; left: 4px; right: 4px; top: 10px; height: 2px; background:#2a2c30; transform: rotate(var(--r, 30deg)); box-shadow: 0 1px 0 rgba(255,255,255,.2); }
+  .slab .s1 { left: 22px; top: 22px; } .slab .s2 { left: 22px; bottom: 22px; --r: -20deg; }
+  .slab .s3 { right: 22px; bottom: 22px; --r: 70deg; } .slab .s4 { left: 1080px; top: 22px; --r: 10deg; }
+  .slab .ribs { position:absolute; left: 40px; top: 120px; width: 30px; height: 450px;
+    background: repeating-linear-gradient(180deg, #23252a 0 6px, #4a4d53 6px 7px, #34373c 7px 12px); border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.4); }
+  /* 4-key arrow cluster on a recessed plate */
+  .plate { position:absolute; background: #1d1f22; box-shadow: inset 0 2px 6px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.1); }
+  .slab .plate.dp { left: 92px; top: 236px; width: 140px; height: 140px; border-radius: 18px; }
+  .key { position:absolute; width: 42px; height: 42px; border-radius: 8px;
+    background: linear-gradient(180deg, #5a5d63, #3d4045); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 3px 0 #17181a, 0 4px 6px rgba(0,0,0,.5);
+    display:flex; align-items:center; justify-content:center; color:#9da1a8; font: 700 14px/1 ui-monospace, Menlo, monospace; }
+  .slab .k-u { left: 49px; top: 6px; } .slab .k-d { left: 49px; bottom: 8px; } .slab .k-l { left: 6px; top: 49px; } .slab .k-r { right: 6px; top: 49px; }
+  .slab .plate.ab { left: 1068px; top: 250px; width: 160px; height: 150px; border-radius: 24px; }
+  .key.big { width: 62px; height: 62px; border-radius: 14px; font-size: 18px; }
+  .key.org { background: linear-gradient(180deg, #ff8c4d, #d9581f); color:#3a1606; box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 4px 0 #8a3510, 0 6px 8px rgba(0,0,0,.5); }
+  .slab .k-a { right: 12px; top: 14px; } .slab .k-b { left: 12px; bottom: 16px; }
+  .slab .sys { position:absolute; left: 1072px; top: 460px; display:flex; gap: 14px; }
+  .slab .sys .key { position:relative; width: 66px; height: 22px; border-radius: 5px; font-size: 10px; letter-spacing:.14em; }
+  .slab .vent { position:absolute; left: 1070px; top: 548px; width: 150px; height: 70px;
+    background: repeating-linear-gradient(90deg, #0d0e10 0 4px, transparent 4px 12px); border-radius: 3px; box-shadow: 0 1px 0 rgba(255,255,255,.08); opacity:.85; }
+
+  /* ---------- C. DECK (sage/cream two-tone, controls below, ridged grip) ---------- */
+  .deckdev { position:relative; width: 940px; height: 1040px; border-radius: 56px 56px 120px 120px;
+    background: linear-gradient(180deg, #f4f1e6 0%, #ece7d7 52%, #8ea08a 52.1%, #7f927c 100%);
+    box-shadow: inset 0 3px 1px rgba(255,255,255,.9), inset 0 -10px 24px rgba(30,50,30,.35), inset 0 0 0 1px rgba(60,70,50,.25),
+      0 2px 0 #66775f, 0 50px 70px -24px rgba(30,40,25,.55), 0 16px 20px -10px rgba(30,40,25,.3); }
+  .deckdev .split { position:absolute; left: 0; right: 0; top: 52%; height: 4px; background: linear-gradient(180deg, rgba(0,0,0,.18), rgba(255,255,255,.25)); }
+  .deckdev .hood { position:absolute; left: 70px; top: 54px; width: 800px; height: 562px - 0px; height: 562px;
+    border-radius: 22px 22px 22px 80px; background: linear-gradient(180deg,#3e443c,#2b302a); padding: 30px 40px 52px;
+    box-shadow: inset 0 0 0 1px #11140f, inset 0 2px 0 rgba(255,255,255,.08), 0 2px 0 rgba(255,255,255,.9), 0 -1px 0 rgba(60,70,50,.4); }
+  .deckdev .hood .glass { border-radius: 4px; overflow: hidden; }
+  .deckdev .hood .brand { position:absolute; left: 40px; bottom: 16px; font: italic 800 18px/1 Georgia, "Times New Roman", serif; color:#e9e4d3; letter-spacing:.02em; }
+  .deckdev .hood .brand small { font: 600 10px/1 ui-monospace, Menlo, monospace; font-style: normal; letter-spacing:.3em; color:#a8b6a2; margin-left: 10px; }
+  .deckdev .hood .stripes { position:absolute; right: 40px; bottom: 20px; display:flex; gap: 4px; }
+  .deckdev .hood .stripes i { width: 34px; height: 8px; border-radius: 2px; }
+  .deckdev .hood .led { position:absolute; right: 200px; bottom: 19px; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff3c4, #f4b53f 60%, #a56c0c); box-shadow: 0 0 10px #f4b53f; }
+  .deckdev .ridges { position:absolute; left: 60px; right: 60px; bottom: 44px; height: 70px;
+    background: repeating-linear-gradient(180deg, rgba(255,255,255,.22) 0 2px, rgba(0,0,0,.18) 2px 4px, transparent 4px 12px); border-radius: 0 0 60px 60px; opacity:.8; }
+  .deckdev .well.dp { left: 110px; top: 650px; width: 210px; height: 210px; background: radial-gradient(circle at 50% 40%, #6d7f6a 0%, #7f927c 60%, #8a9d86 100%); box-shadow: inset 0 8px 14px rgba(20,30,20,.45), inset 0 -2px 2px rgba(255,255,255,.35); }
+  .deckdev .cross { width: 150px; height: 150px; }
+  .deckdev .cross i.h { top: 50px; width: 150px; height: 50px; } .deckdev .cross i.v { left: 50px; width: 50px; height: 150px; }
+  .deckdev .cross i.c { left: 57px; top: 57px; width: 36px; height: 36px; }
+  .deckdev .cross b.u { left: 68px; top: 12px; } .deckdev .cross b.d { left: 68px; bottom: 12px; } .deckdev .cross b.l { top: 68px; left: 12px; } .deckdev .cross b.r { top: 68px; right: 12px; }
+  .deckdev .cross i { background: linear-gradient(180deg, #f2eee2, #d7d0bd); box-shadow: inset 0 1px 0 #fff, 0 5px 0 #a79e88, 0 8px 10px rgba(20,30,20,.35); }
+  .deckdev .cross i.c { background: radial-gradient(circle at 50% 60%, #cfc7b2, #e6e0cf); box-shadow: inset 0 2px 4px rgba(0,0,0,.25); }
+  .deckdev .rb { width: 92px; height: 92px; background: radial-gradient(circle at 38% 30%, #ffd88a 0%, #f4b53f 45%, #c98612 100%); box-shadow: inset 0 -4px 6px rgba(90,50,0,.35), inset 0 2px 1px rgba(255,255,255,.6), 0 6px 0 #8b5d0b, 0 10px 14px rgba(40,30,10,.4); }
+  .deckdev .rb.mute { background: radial-gradient(circle at 38% 30%, #fffef8 0%, #e6e0cf 50%, #bdb59e 100%); box-shadow: inset 0 -4px 6px rgba(60,50,20,.25), inset 0 2px 1px #fff, 0 6px 0 #8d856f, 0 10px 14px rgba(40,30,10,.35); }
+  .deckdev .rb::after { color: #e9eee6; }
+  .deckdev .rb.a { left: 720px; top: 662px; } .deckdev .rb.b { left: 590px; top: 752px; }
+  .deckdev .pill { transform: none; background: linear-gradient(180deg,#3e443c,#262a25); }
+  .deckdev .pill span { transform:none; color: #e9eee6; }
+  .deckdev .pill.sel { left: 390px; top: 860px; } .deckdev .pill.st { left: 480px; top: 860px; }
+  .deckdev .grille { left: 400px; top: 700px; grid-template-columns: repeat(9, 8px); gap: 8px; }
+  .deckdev .grille i { background: radial-gradient(circle at 50% 35%, #2a3328, #556552); box-shadow: 0 1px 0 rgba(255,255,255,.3); }
+  .deckdev .shoulder { position:absolute; top: -10px; width: 180px; height: 22px; border-radius: 12px 12px 0 0; background: linear-gradient(180deg, #d8d2c0, #c2bba6); box-shadow: inset 0 2px 0 rgba(255,255,255,.7); }
+  .deckdev .shoulder.l { left: 70px; } .deckdev .shoulder.r { right: 70px; }
+
+  /* ===== 베젤 시안 v2 — 소형 슬림 (flat top/bottom) ===== */
+  .v2 { --b1:#c9ccd0; --b2:#9aa0a6; --edge:#6d7278; --face:#1b1c1f; --btn1:#2a2c30; --btn2:#0f1012; --acc:#e8eaed; --ink:#3a3d42; --led:#7cf0a0; --brush:.35; }
+  .v2.silver { --b1:#e4e6e9; --b2:#a9aeb4; --edge:#80858c; --face:#141518; --btn1:#34363b; --btn2:#101114; --acc:#d6d9dd; --ink:#4b5057; --brush:.45; }
+  .v2.black  { --b1:#303236; --b2:#16171a; --edge:#0b0c0d; --face:#08090a; --btn1:#3a3c41; --btn2:#151619; --acc:#d8382f; --ink:#8a8f96; --brush:0; }
+  .v2.pearl  { --b1:#f7f3ea; --b2:#ddd5c6; --edge:#b9b0a0; --face:#1a2238; --btn1:#2d3a5e; --btn2:#151c30; --acc:#2d3a5e; --ink:#2d3a5e; --brush:0; }
+  .v2grid { display:grid; gap: 28px; margin-top: 18px; }
+  .v2card { isolation:isolate; border-radius:18px; padding: 44px 0 30px; display:flex; flex-direction:column; align-items:center; }
+  .v2card.l { background: radial-gradient(120% 90% at 50% 10%, #fbfaf7 0%, #e3ddd0 100%); }
+  .v2card.d { background: radial-gradient(120% 90% at 50% 10%, #3a3d42 0%, #141518 100%); color:#cfd2d6; }
+  .v2card figcaption { margin-top: 26px; font-size:13px; max-width: 760px; text-align:center; color: inherit; opacity:.8; }
+  .hb { position:relative; width: 820px; height: 420px; border-radius: 40px / 40px; flex:none;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, rgba(255,255,255,.35) 0%, rgba(255,255,255,0) 18%, rgba(0,0,0,0) 70%, rgba(0,0,0,.22) 100%),
+      linear-gradient(90deg, rgba(0,0,0,.18) 0%, rgba(255,255,255,.06) 12%, rgba(255,255,255,0) 50%, rgba(255,255,255,.06) 88%, rgba(0,0,0,.18) 100%),
+      linear-gradient(180deg, var(--b1), var(--b2));
+    box-shadow: inset 0 1.5px 0 rgba(255,255,255,.55), inset 0 -2px 0 rgba(0,0,0,.28), inset 0 0 0 1px var(--edge),
+                0 34px 40px -18px rgba(0,0,0,.55), 0 6px 10px -4px rgba(0,0,0,.35); }
+  .hb::before { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; opacity: var(--brush);
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,.18) 0 1px, rgba(0,0,0,.05) 1px 2px, transparent 2px 3px); mix-blend-mode: overlay; }
+  .hb .lr { position:absolute; top:-7px; width: 92px; height: 14px; border-radius: 8px 8px 3px 3px;
+    background: linear-gradient(180deg, var(--b1), var(--b2)); box-shadow: inset 0 1px 0 rgba(255,255,255,.5), inset 0 0 0 1px var(--edge), 0 -1px 2px rgba(0,0,0,.2); z-index:-1; }
+  .hb .lr.l { left: 46px; } .hb .lr.r { right: 46px; }
+  .hb .glass { position:absolute; left: 150px; top: 30px; width: 520px; height: 360px; border-radius: 14px; background: var(--face);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), inset 0 2px 6px rgba(0,0,0,.8), 0 0 0 2px rgba(0,0,0,.35), 0 1px 0 2px rgba(255,255,255,.25); overflow:hidden; }
+  .hb .glass img { position:absolute; left:20px; top:20px; width:480px; height:320px; image-rendering: pixelated; }
+  .hb .glass::after { content:""; position:absolute; inset:0; pointer-events:none;
+    background: linear-gradient(115deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 28%, rgba(255,255,255,0) 29%, rgba(255,255,255,0) 100%); }
+  .hb .wm { position:absolute; left: 170px; bottom: 11px; font: 800 11px/1 -apple-system, system-ui, sans-serif; letter-spacing: .32em; color: var(--ink);
+    text-shadow: 0 1px 0 rgba(255,255,255,.35), 0 -1px 0 rgba(0,0,0,.25); }
+  .hb .led { position:absolute; left: 126px; top: 52px; width: 6px; height: 6px; border-radius:50%; background: var(--led); box-shadow: 0 0 6px var(--led), inset 0 -1px 1px rgba(0,0,0,.3); }
+  .hb .ledl { position:absolute; left: 118px; top: 64px; font: 600 7px/1 ui-monospace, monospace; letter-spacing:.1em; color: var(--ink); opacity:.8; }
+  /* D-pad */
+  .hb .dp { position:absolute; left: 30px; top: 140px; width: 96px; height: 96px; border-radius:50%;
+    background: radial-gradient(circle at 50% 40%, rgba(0,0,0,.28), rgba(0,0,0,.12) 70%, rgba(255,255,255,.18) 72%, rgba(0,0,0,0) 74%); }
+  .hb .dp i { position:absolute; background: linear-gradient(180deg, var(--btn1), var(--btn2)); border-radius: 4px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 2px 2px rgba(0,0,0,.45); }
+  .hb .dp i.h { left: 14px; top: 37px; width: 68px; height: 22px; }
+  .hb .dp i.v { left: 37px; top: 14px; width: 22px; height: 68px; }
+  .hb .dp b { position:absolute; left: 41px; top: 41px; width: 14px; height: 14px; border-radius:50%; background: radial-gradient(circle at 50% 35%, rgba(0,0,0,.35), rgba(255,255,255,.06)); }
+  /* A/B */
+  .hb .ab { position:absolute; right: 26px; top: 148px; width: 112px; height: 80px; }
+  .hb .ab span { position:absolute; width: 40px; height: 40px; border-radius:50%;
+    background: radial-gradient(circle at 38% 30%, rgba(255,255,255,.28), rgba(255,255,255,0) 45%), linear-gradient(180deg, var(--btn1), var(--btn2));
+    box-shadow: 0 0 0 4px rgba(0,0,0,.14), 0 0 0 5px rgba(255,255,255,.22), 0 3px 3px rgba(0,0,0,.5); }
+  .hb .ab .a { right: 6px; top: 4px; } .hb .ab .b { left: 6px; top: 32px; }
+  .hb .ab em { position:absolute; font: 700 9px/1 -apple-system, sans-serif; font-style:normal; color: var(--ink); }
+  .hb .ab em.a { right: 21px; top: -12px; } .hb .ab em.b { left: 21px; top: 78px; }
+  .hb.black .ab .a { background: radial-gradient(circle at 38% 30%, rgba(255,255,255,.3), rgba(255,255,255,0) 45%), linear-gradient(180deg, #e0463b, #9e1f18); }
+  .hb.pearl .ab span, .hb.pearl .dp i { filter: none; }
+  /* start/select pills below screen right + speaker */
+  .hb .ss { position:absolute; right: 44px; bottom: 54px; display:flex; gap: 12px; }
+  .hb .ss span { width: 30px; height: 9px; border-radius: 5px; background: linear-gradient(180deg, var(--btn1), var(--btn2)); box-shadow: inset 0 1px 0 rgba(255,255,255,.15), 0 1px 1px rgba(0,0,0,.4); }
+  .hb .spk { position:absolute; right: 40px; top: 50px; display:grid; grid-template-columns: repeat(6, 3px); gap: 5px 5px; }
+  .hb .spk i { width:3px; height: 26px; border-radius: 2px; background: rgba(0,0,0,.45); box-shadow: 0 1px 0 rgba(255,255,255,.35); }
+  .hb.black .lr, .hb.black .wm { } .hb.black .accent-line { background: var(--acc); }
+  .hb .accent-line { position:absolute; left: 150px; right: 150px; bottom: 0; height: 2px; background: var(--acc); opacity:.9; border-radius:1px; }
+  .hb.silver .accent-line { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">LLM Boy Advance · Design Renewal · Draft 1</div>
+  <h1>“투박함”과 “PPT 같은 베젤”을 걷어내기 위한 시안</h1>
+  <p class="lede">ROM 화면 3방향 × 3화면(부팅 · 채팅+에이전트 승인 · 설정)과 오리지널 핸드헬드 베젤 3종입니다. ROM 시안은 실제 Galmuri BDF 폰트로 240×160에 렌더링한 PNG이며(<code>render.mjs</code>), 각 방향은 <b>16색 팔레트 1개</b>만 씁니다. 여기서는 3배(720×480) nearest-neighbor로 보여 줍니다.</p>
+</header>
+
+<section>
+  <h2>베젤 시안 v2 — 소형 슬림</h2>
+  <p class="note">확정된 ROM 화면(D3)을 2배(480×320)로 넣은 소형 가로형 핸드헬드. 화면 가운데, 왼쪽 십자키, 오른쪽 A/B, 상단 모서리 L/R. 상·하단 실루엣은 <b>완전히 평평한 직선</b>(오목하게 들어간 윤곽 없음). 몸체 폭은 화면 폭의 약 1.7배(820px)로, 3:2 화면에서 비율을 잡았습니다. 로고·마크 없이 몸체에 작게 각인한 “LLM BOY” 워드마크, 링크 LED, 스피커 슬릿만 오리지널 디테일로 둡니다. 세 시안은 형태가 같고 색·재질만 다릅니다.</p>
+  <div class="v2grid">
+    <figure class="v2card l"><div class="hb v2 silver"><span class="lr l"></span><span class="lr r"></span><div class="glass"><img src="png/d3_boot.png" alt=""></div><span class="led"></span><span class="ledl">LINK</span><div class="dp"><i class="h"></i><i class="v"></i><b></b></div><div class="spk"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="ab"><span class="b"></span><span class="a"></span><em class="b">B</em><em class="a">A</em></div><div class="ss"><span></span><span></span></div><div class="wm">LLM BOY</div><div class="accent-line"></div></div>
+      <figcaption><b>V2-1 · 실버 알루미늄</b> — 헤어라인 브러시드 알루미늄 앞판에 블랙 유리·블랙 버튼. 가장 차분하고 고급스러운 금속 질감.</figcaption></figure>
+    <figure class="v2card d"><div class="hb v2 black"><span class="lr l"></span><span class="lr r"></span><div class="glass"><img src="png/d3_chat.png" alt=""></div><span class="led"></span><span class="ledl">LINK</span><div class="dp"><i class="h"></i><i class="v"></i><b></b></div><div class="spk"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="ab"><span class="b"></span><span class="a"></span><em class="b">B</em><em class="a">A</em></div><div class="ss"><span></span><span></span></div><div class="wm">LLM BOY</div><div class="accent-line"></div></div>
+      <figcaption><b>V2-2 · 매트 블랙 + 레드</b> — 소프트 터치 매트 블랙 몸체, A 버튼과 하단 라인만 레드 포인트. 채팅 화면 예시.</figcaption></figure>
+    <figure class="v2card l"><div class="hb v2 pearl"><span class="lr l"></span><span class="lr r"></span><div class="glass"><img src="png/d3_boot.png" alt=""></div><span class="led"></span><span class="ledl">LINK</span><div class="dp"><i class="h"></i><i class="v"></i><b></b></div><div class="spk"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="ab"><span class="b"></span><span class="a"></span><em class="b">B</em><em class="a">A</em></div><div class="ss"><span></span><span></span></div><div class="wm">LLM BOY</div><div class="accent-line"></div></div>
+      <figcaption><b>V2-3 · 펄 아이보리 + 네이비</b> — 은은한 펄 아이보리 사출 몸체에 네이비 유리 테두리·버튼·워드마크. 따뜻하고 가벼운 인상.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>A. ROM 화면 방향</h2>
+  <p class="note">공통 개선점: 8px 그리드에 맞춘 크롬(상태바 12px · 힌트 11px), 8×8/16×16 픽셀 아이콘, 키캡 모양의 버튼 힌트, 사용자/어시스턴트/도구 호출의 시각 위계 분리, 승인 카드에 diff 미리보기와 명확한 A/B 버튼.</p>
+
+  <div class="dir">
+    <div class="dir-head">
+      <div>
+        <div class="eyebrow">Direction 1</div>
+        <h3>Ember Term — 터미널/IDE 다크, Claude Code 감성</h3>
+        <ul class="tight">
+          <li>배경을 거의 검정으로 낮추고 코랄 액센트 하나로 “지금 행동할 곳”(커서, 승인 카드, 선택 행)만 강조.</li>
+          <li>대화는 말풍선 대신 거터 마커(<code>›</code> 사용자, ● 도구/답변)와 들여쓰기로 구분 — 240px 폭을 본문에 최대한 양보.</li>
+          <li>도구 호출은 <code>Read(src/main.rs) └ 128 lines</code> 형식, 승인은 테두리 카드 + 빨강/초록 diff 줄.</li>
+        </ul>
+      </div>
+      <div><div class="note">팔레트 (16)</div><div class="pal" data-pal="#0E1014 #161A20 #20252D #2F3540 #525A68 #858E9C #C8CDD5 #F3F4F6 #E2784C #F5B08C #7DC48A #1F3426 #E5707B #3B2228 #7AA8E8 #E6C36A"></div></div>
+    </div>
+    <div class="shots">
+      <figure class="shot"><img src="png/d1_boot.png" alt=""><figcaption>Boot — 부팅 로그 스타일 체크리스트</figcaption></figure>
+      <figure class="shot"><img src="png/d1_chat.png" alt=""><figcaption>Chat — ko/en/ja 혼합, Read 완료 + Edit 승인</figcaption></figure>
+      <figure class="shot"><img src="png/d1_settings.png" alt=""><figcaption>Settings — 좌측 섹션 레일(L/R) + 값 행</figcaption></figure>
+    </div>
+  </div>
+
+  <div class="dir">
+    <div class="dir-head">
+      <div>
+        <div class="eyebrow">Direction 2</div>
+        <h3>Field Notebook — 따뜻한 종이, 잉크, 포스트잇</h3>
+        <ul class="tight">
+          <li>크림색 종이 + 잉크 검정. 사용자 말은 파란 잉크 말풍선, 어시스턴트는 연필 줄을 단 본문 — 읽기 피로가 가장 낮음.</li>
+          <li>상단은 노트 인덱스 탭(Chat/Agent/Files/Settings), 도구 완료는 초록 칩, 승인은 테이프 붙은 포스트잇.</li>
+          <li>설정은 세그먼트 버튼·체크박스 같은 “종이 양식” 컨트롤로 상태를 한눈에.</li>
+        </ul>
+      </div>
+      <div><div class="note">팔레트 (16)</div><div class="pal" data-pal="#F2EBDA #E7DDC6 #D6C8AA #B5A585 #897B62 #5A4F42 #2C2620 #FFFCF4 #C4553B #EEC3B4 #335B9C #CCDAEE #4C8A55 #D2E5CC #E0AE3A #F7E6A2"></div></div>
+    </div>
+    <div class="shots">
+      <figure class="shot"><img src="png/d2_boot.png" alt=""><figcaption>Boot — 노트 표지 라벨 + 스티커 메모</figcaption></figure>
+      <figure class="shot"><img src="png/d2_chat.png" alt=""><figcaption>Chat — 파란 잉크 말풍선, 포스트잇 승인</figcaption></figure>
+      <figure class="shot"><img src="png/d2_settings.png" alt=""><figcaption>Settings — 세그먼트/체크박스 양식</figcaption></figure>
+    </div>
+  </div>
+
+  <div class="dir">
+    <div class="dir-head">
+      <div>
+        <div class="eyebrow">Direction 3</div>
+        <h3>Pocket OS — 두툼한 창, 베벨, 아이콘</h3>
+        <ul class="tight">
+          <li>바탕화면 디더 패턴 위에 2px 베벨 창. 레트로 콘솔/PDA “OS” 느낌이 가장 강하고 장난감 같은 재미.</li>
+          <li>16×16 아바타(사람/로봇)로 화자 구분, 도구 호출은 파일 아이콘이 붙은 미니 창, 승인은 모달 창 + 큼직한 YES/NO.</li>
+          <li>설정은 컨트롤 패널식 아이콘 그리드 + 토글 스위치 + 위험도 칩.</li>
+        </ul>
+      </div>
+      <div><div class="note">팔레트 (16)</div><div class="pal" data-pal="#141833 #26336E #3A56B5 #7393F2 #F3EFE4 #D9D1BE #A0977F #4B4535 #17140F #FFFFFF #F4B53F #E5683B #55B26A #D8485A #8AD5EA #B98DE2"></div></div>
+    </div>
+    <div class="shots">
+      <figure class="shot"><img src="png/d3_boot.png" alt=""><figcaption>Boot — 로고 + 마스코트 + WELCOME 창</figcaption></figure>
+      <figure class="shot"><img src="png/d3_chat.png" alt=""><figcaption>Chat — 아바타, 도구 미니창, 승인 모달</figcaption></figure>
+      <figure class="shot"><img src="png/d3_settings.png" alt=""><figcaption>Settings — 아이콘 그리드 + 토글</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>B. 베젤 방향 — 오리지널 핸드헬드</h2>
+  <p class="note">셋 다 화면 720×480(3배)을 그대로 품고, 사출 플라스틱 질감(노이즈), 곡면 음영, 모서리 하이라이트, 유리 반사, 깊이 있는 고무 버튼을 씁니다. 실루엣·버튼 배치는 특정 기존 제품의 외형(가로로 긴 양끝 곡선 바디 + 숄더 + 중앙 화면 비율)을 피하도록 설계했습니다. 상표·로고 없음, 버튼 각인은 범용 표기만.</p>
+
+  <div class="bezel-row">
+    <div class="eyebrow">Bezel A</div><h3>Pebble — 아이보리 조약돌 + 코랄 버튼</h3>
+    <p class="note">왼쪽은 각진 라운드, 오른쪽은 크게 부푼 비대칭 조약돌 바디. 조작부(D-pad·A/B·SEL/START)를 모두 오른쪽 그립 한쪽에 세로로 모아 화면 양옆에 버튼이 있는 전형적 가로형 레이아웃을 피함. 오목한 웰, 코랄 버튼, 세로 스피커 그릴. 부드럽고 따뜻한 생활 가전 느낌 — Direction 2와 짝.</p>
+    <div class="stage-bg light"><div class="fit"><div class="dev pebble noise">
+      <div class="seam"></div>
+      <div class="lens"><div class="glass"><img class="screen" src="png/d2_chat.png" alt=""></div>
+        <div class="print"><b>●</b> LLM·BOY &nbsp;POCKET AGENT</div><div class="ledlbl">LINK</div><div class="led"></div></div>
+      <div class="well dp"><div class="cross"><i class="h"></i><i class="v"></i><i class="c"></i><b class="u"></b><b class="d"></b><b class="l"></b><b class="r"></b></div></div>
+      <div class="well wellb" style="position:absolute"></div>
+      <div class="rb a" data-k="A"></div><div class="rb b mute" data-k="B"></div>
+      <div class="pill sel"><span>SELECT</span></div><div class="pill st"><span>START</span></div>
+      <div class="grille" data-n="27"></div>
+    </div></div></div>
+  </div>
+
+  <div class="bezel-row" style="margin-top:48px">
+    <div class="eyebrow">Bezel B</div><h3>Slab — 그래파이트 아노다이징, 비대칭 모따기, 나사</h3>
+    <p class="note">오른쪽 위만 크게 깎아 낸 비대칭 모따기 + 오렌지 컷 면, 헤어라인 메탈 질감, 노출 나사 4개, 왼쪽 그립 리브, 분리형 4방향 키와 사각 키캡. 공구/계측기 같은 인더스트리얼 — Direction 1과 짝.</p>
+    <div class="stage-bg dark"><div class="fit"><div class="dev slab">
+      <div class="body"></div><div class="chamfer"></div>
+      <div class="ribs"></div>
+      <div class="screw s1"></div><div class="screw s2"></div><div class="screw s3"></div><div class="screw s4"></div>
+      <div class="deck"><div class="glass"><img class="screen" src="png/d1_chat.png" alt=""></div>
+        <div class="meta"><span><b>■</b> LLM-BOY / TYPE-01</span><span>240×160 · 15BIT · LINK ●</span></div></div>
+      <div class="plate dp"><div class="key k-u">▲</div><div class="key k-d">▼</div><div class="key k-l">◀</div><div class="key k-r">▶</div></div>
+      <div class="plate ab"><div class="key big org k-a">A</div><div class="key big k-b">B</div></div>
+      <div class="sys"><div class="key">SEL</div><div class="key">START</div></div>
+      <div class="vent"></div>
+      <div class="edge"></div>
+    </div></div></div>
+  </div>
+
+  <div class="bezel-row" style="margin-top:48px">
+    <div class="eyebrow">Bezel C</div><h3>Deck — 투톤(크림/세이지), 컨트롤 하단 배치, 가로 리지</h3>
+    <p class="note">화면을 위, 조작부를 아래 “데크”에 두는 세로형 블록. 투톤 분할선, 하단 그립 리지, 짧은 숄더 탭, 앰버 버튼. 가로형 핸드헬드 실루엣과 가장 확실히 다름 — Direction 3과 짝. (앱 창이 세로로 커지는 점은 트레이드오프)</p>
+    <div class="stage-bg sage"><div class="fit"><div class="dev deckdev noise">
+      <div class="shoulder l"></div><div class="shoulder r"></div>
+      <div class="split"></div>
+      <div class="hood"><div class="glass"><img class="screen" src="png/d3_chat.png" alt=""></div>
+        <div class="brand">LLM Boy<small>POCKET OS</small></div><div class="led"></div>
+        <div class="stripes"><i style="background:#e5683b"></i><i style="background:#f4b53f"></i><i style="background:#55b26a"></i><i style="background:#3a56b5"></i></div></div>
+      <div class="well dp"><div class="cross"><i class="h"></i><i class="v"></i><i class="c"></i><b class="u"></b><b class="d"></b><b class="l"></b><b class="r"></b></div></div>
+      <div class="rb a" data-k="A"></div><div class="rb b mute" data-k="B"></div>
+      <div class="grille" data-n="27"></div>
+      <div class="pill sel"><span>SEL</span></div><div class="pill st"><span>START</span></div>
+      <div class="ridges"></div>
+    </div></div></div>
+  </div>
+</section>
+
+<section>
+  <h2>C. 비교</h2>
+  <table>
+    <tr><th>ROM 방향</th><th>느낌</th><th>가독성 (3×)</th><th>GBA 구현 비용</th></tr>
+    <tr><td><b>1 Ember Term</b></td><td>프로페셔널, 에이전트 도구다움, 차분</td><td>높음. 어두운 배경 + 밝은 본문 대비 큼. 거터 방식이라 본문 폭 최대(≈222px)</td><td class="x1">가장 낮음. 현재 Mode 0 + VWF 구조 그대로, 크롬은 단색 사각형·1px 선. 팔레트 1개(16색), 아이콘 타일 ≈20개</td></tr>
+    <tr><td><b>2 Field Notebook</b></td><td>따뜻함, 친근, 일기장</td><td>최고(밝은 배경·잉크). 단 말풍선 패딩만큼 줄당 글자 수 약간 감소</td><td class="x1">중간. 줄 괘선은 BG 타일 반복(저렴), 말풍선 둥근 모서리·포스트잇 그림자는 9-slice 타일 ≈16개 추가. 팔레트 1개</td></tr>
+    <tr><td><b>3 Pocket OS</b></td><td>장난감, 레트로 OS, 캐릭터성 가장 강함</td><td>중간. 창 테두리·아바타가 공간을 먹어 본문 폭 ≈206px, 화면당 행 수 감소</td><td class="x1">가장 높음. 베벨 창 9-slice, 16×16 아바타(OBJ 또는 BG 4타일), 디더 배경 레이어(BG3) 추가, 모달용 창 레이어 관리. 팔레트는 1개로 맞췄지만 BG 레이어 1장 더 필요</td></tr>
+  </table>
+  <table>
+    <tr><th>베젤</th><th>느낌</th><th>실루엣 독창성</th><th>CSS 구현 복잡도</th></tr>
+    <tr><td><b>A Pebble</b></td><td>부드러움, 프리미엄 가전</td><td>높음(비대칭 바디, 조작부 오른쪽 한쪽 집중, 숄더 없음)</td><td class="x1">낮음–중간. border-radius + radial-gradient + box-shadow 몇 겹. 창 크기 비율 고정 필요</td></tr>
+    <tr><td><b>B Slab</b></td><td>단단함, 인더스트리얼</td><td>높음(비대칭 모따기 + 나사 + 리브)</td><td class="x1">중간. clip-path 폴리곤에선 바깥 그림자가 잘리므로 래퍼 drop-shadow 필터 필요. 메탈 헤어라인은 repeating-gradient</td></tr>
+    <tr><td><b>C Deck</b></td><td>레트로 장난감, 귀여움</td><td>가장 높음(세로형 블록, 하단 데크)</td><td class="x1">중간. 요소 자체는 단순하지만 앱 창이 세로로 길어져 Tauri 창 크기/스케일 로직 수정 필요</td></tr>
+  </table>
+  <p class="note" style="margin-top:14px">추천 조합: <b>Direction 1 + Bezel B</b>(에이전트 정체성, 구현비 최소) 또는 <b>Direction 2 + Bezel A</b>(친근함, 가독성 최고). 테마 시스템이 이미 graphite/paper 2종이므로 1과 2를 두 테마로 함께 채택하는 것도 가능.</p>
+</section>
+
+<footer>
+  완화한 제약: 스펙 §7.1의 “광택/그라데이션/그림자 금지”를 베젤에 한해 해제(재질 표현). ROM 쪽은 실제 제약 그대로(240×160, 방향별 16색 팔레트 1개 — 화면별 실사용 11–15색, Galmuri 7/9/11 + Mono7만 사용). Direction 1 부팅 로고와 Direction 2/3 로고는 Galmuri11을 정수 2배 확대(타일 친화적, 실구현 시 로고는 별도 타일셋으로 굽는 것을 권장).<br>
+  재생성: <code>node docs/design/renewal/render.mjs</code>
+</footer>
+
+<script>
+  document.querySelectorAll('[data-pal]').forEach(el => el.innerHTML = el.dataset.pal.split(' ').map(c => `<i style="background:${c}" title="${c}"></i>`).join(''));
+  document.querySelectorAll('.grille').forEach(el => el.innerHTML = '<i></i>'.repeat(+el.dataset.n));
+  function fit() {
+    document.querySelectorAll('.fit').forEach(f => {
+      const d = f.firstElementChild; const s = Math.min(1, (f.clientWidth - 40) / d.offsetWidth);
+      d.style.transform = `scale(${s})`; f.style.height = (d.offsetHeight * s + 80) + 'px';
+    });
+  }
+  addEventListener('resize', fit); addEventListener('load', fit); fit();
+</script>
+</body>
+</html>
