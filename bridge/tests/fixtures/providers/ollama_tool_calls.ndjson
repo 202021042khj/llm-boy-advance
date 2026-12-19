@@ -1,0 +1,3 @@
+{"model":"qwen2.5","message":{"role":"assistant","content":"","thinking":"hmm"},"done":false}
+{"model":"qwen2.5","message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"read_file","arguments":{"path":"src/lib.rs"}}},{"function":{"name":"list_dir","arguments":{"path":"."}}}]},"done":false}
+{"model":"qwen2.5","message":{"role":"assistant","content":""},"done":true,"done_reason":"stop","prompt_eval_count":812,"eval_count":40,"eval_duration":975000000}

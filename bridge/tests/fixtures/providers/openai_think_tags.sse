@@ -1,0 +1,14 @@
+data: {"choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"let me think"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"<thi"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"nk>hidden</th"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"ink>안녕하세요<|im_"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"end|>"}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
