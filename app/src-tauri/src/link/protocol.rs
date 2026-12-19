@@ -1,5 +1,8 @@
 //! M3 backend: LBA-Link v1 host protocol over the llm-sio emulator transport.
+use std::sync::Arc;
 use std::time::Instant;
+
+use lba_bridge::chat::ChatEngine;
 
 use lba_bridge::driver::LinkDriver;
 use lba_bridge::protocol::session::HostSession;
@@ -13,8 +16,10 @@ pub struct ProtocolBackend {
 }
 
 impl ProtocolBackend {
-    pub fn new() -> Self {
-        Self { drv: LinkDriver::new(EmuHook::new()), t0: Instant::now() }
+    pub fn new(engine: Option<Arc<ChatEngine>>) -> Self {
+        let mut drv = LinkDriver::new(EmuHook::new());
+        drv.app.engine = engine;
+        Self { drv, t0: Instant::now() }
     }
 }
 
@@ -57,6 +62,7 @@ impl LinkBackend for ProtocolBackend {
                 "lastResumed": a.stats.last_resumed, "lastEpoch": a.stats.last_epoch,
                 "linkLost": a.stats.link_lost,
             },
+            "chat": a.engine.as_ref().map(|e| serde_json::to_value(e.stats()).unwrap()),
         })
     }
 }

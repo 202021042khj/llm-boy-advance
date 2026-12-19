@@ -45,9 +45,12 @@ void link_set_enabled(bool on);
 
 // Offline queue (§8.6.4): CHAT_SEND kept until CHAT_ACCEPT, persisted in SRAM.
 #define LINK_OQ_MAX      8
-#define LINK_OQ_TEXT_MAX 60
+#define LINK_OQ_TEXT_MAX 240   // M4: one OSK message (UTF-8 bytes); SRAM layout v2
 int  link_chat_send(const u8 *utf8, u32 len);   // msg_id, or -1 if the queue is full
 u32  link_oq_count(void);
+
+// M4: display caps for HELLO / CAPS_UPDATE (font_id 0 G7, 1 G9, 2 G11; text column px).
+void link_set_caps(u8 font_id, u8 ui_lang);
 
 // Implemented by the app (GBA: ui/linktest.c; host sim: sim.c).
 void link_app_on_packet(u8 type, const u8 *payload, u16 len);

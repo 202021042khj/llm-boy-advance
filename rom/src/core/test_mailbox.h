@@ -47,7 +47,8 @@ typedef enum MbCmd {
     MB_CMD_SET_LANG    = 9,   // arg0 = UI lang (0 ko, 1 en, 2 ja; same as strings.h UiLang)
     MB_CMD_SET_TITLE   = 10,  // payload = UTF-8 model name/title shown in STATUS
     MB_CMD_SET_SPEED   = 11,  // arg0 = typing speed (0 natural, 1 fast, 2 instant)
-    MB_CMD_TEXT_PAGE   = 12,  // SCENE_TEXT_PAGE only: payload drawn on BODY, arg0 = FontCutId, arg1 = PalRole fg
+    MB_CMD_TEXT_PAGE   = 12,
+    MB_CMD_LINK_PACKET = 13,  // M4: payload delivered as an incoming app packet, arg0 = LBA type (no link needed)  // SCENE_TEXT_PAGE only: payload drawn on BODY, arg0 = FontCutId, arg1 = PalRole fg
     MB_CMD_COUNT
 } MbCmd;
 
@@ -66,6 +67,7 @@ typedef enum MbScene {
     SCENE_SETTINGS  = 3,      // spec 4.13
     SCENE_TEXT_PAGE = 4,      // test-only glyph sheet: STATUS + BODY text, no chrome logic
     SCENE_LINK_TEST = 5,      // M3 Settings > Link test (ECHO); not reachable via MB_CMD_SET_SCENE checks
+    SCENE_MODELS    = 6,      // M4 model select (§4.2)
     SCENE_COUNT
 } MbScene;
 

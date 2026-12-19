@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_ROMTEXT").is_some() {
+        romtext();
+    }
     if std::env::var_os("CARGO_FEATURE_ROMSIM").is_none() {
         return;
     }
@@ -45,4 +48,42 @@ fn main() {
     assert!(st.success());
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=romlink");
+}
+
+/// Feature "romtext": the ROM text code (rom/src/text + rom/gen fonts) compiled for the
+/// host with shim headers (rom/text-host). Used by the T4 wrap-equivalence tests and by
+/// `examples/dump_font_metrics.rs`, which writes bridge/assets/font_metrics.bin.
+fn romtext() {
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("..");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
+    let srcs = [
+        "rom/src/text/utf8.c", "rom/src/text/glyph_lookup.iwram.c", "rom/src/text/kinsoku.c", "rom/src/text/text.c",
+        "rom/gen/font_tables.c", "rom/gen/font_g7.c", "rom/gen/font_g9.c", "rom/gen/font_g11.c",
+        "rom/gen/font_mono7.c", "rom/gen/font_mono9.c", "rom/src/text/ime.c", "rom/text-host/text_host.c",
+    ];
+    let mut objs = vec![];
+    for s in srcs {
+        let src = root.join(s);
+        println!("cargo:rerun-if-changed={}", src.display());
+        let obj = out.join(format!("t_{}.o", s.replace('/', "_")));
+        let st = Command::new(&cc)
+            .args(["-std=gnu11", "-O2", "-w", "-fPIC", "-DLBA_HOST_TEXT", "-x", "c", "-c"])
+            .arg("-I").arg(root.join("rom/text-host"))
+            .arg("-I").arg(root.join("rom/src"))
+            .arg("-I").arg(root.join("rom/gen"))
+            .arg(&src).arg("-o").arg(&obj)
+            .status().expect("run C compiler");
+        assert!(st.success(), "compile {s}");
+        objs.push(obj);
+    }
+    for h in ["rom/src/text/font.h", "rom/gen/font_gen.h", "rom/text-host/tonc_types.h"] {
+        println!("cargo:rerun-if-changed={}", root.join(h).display());
+    }
+    let lib = out.join("libromtext.a");
+    let _ = std::fs::remove_file(&lib);
+    let st = Command::new("ar").arg("crs").arg(&lib).args(&objs).status().expect("run ar");
+    assert!(st.success());
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=romtext");
 }

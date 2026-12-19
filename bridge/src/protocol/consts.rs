@@ -69,3 +69,30 @@ mod tests {
         assert_eq!((KIND_LINK << 6) | (1 << 3) | LT_STATUS, 0x88);
     }
 }
+
+// M4 app-layer message types (spec §8.8.1)
+pub const T_CAPS_UPDATE: u8 = 0x03;
+pub const T_CAPS_ACK: u8 = 0x04;
+pub const T_MODEL_LIST_REQ: u8 = 0x10;
+pub const T_MODEL_ITEM: u8 = 0x11;
+pub const T_MODEL_LIST_END: u8 = 0x12;
+pub const T_MODEL_SELECT: u8 = 0x13;
+pub const T_MODEL_SELECTED: u8 = 0x14;
+pub const T_MODEL_RESCAN: u8 = 0x15;
+pub const T_BLOCK_BEGIN: u8 = 0x20;
+pub const T_LINE_PUT: u8 = 0x21;
+pub const T_STREAM_APPEND: u8 = 0x22;
+pub const T_BLOCK_END: u8 = 0x23;
+pub const T_TURN_END: u8 = 0x26;
+pub const T_HIST_REQ: u8 = 0x28;
+pub const T_HIST_DONE: u8 = 0x29;
+pub const T_CONV_RESET: u8 = 0x2E;
+pub const T_FOCUS: u8 = 0x30;
+pub const T_INPUT_COMMIT: u8 = 0x31;
+pub const T_INPUT_COMPOSE: u8 = 0x32;
+pub const T_KEY: u8 = 0x33;
+pub const T_STATUS: u8 = 0x40;
+pub const T_HEARTBEAT: u8 = 0x41;
+pub const T_STOP: u8 = 0x48;
+pub const T_ERROR: u8 = 0x70;
+pub const T_TOAST: u8 = 0x72;

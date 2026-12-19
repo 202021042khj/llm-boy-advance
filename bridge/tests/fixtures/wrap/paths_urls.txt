@@ -1,0 +1,2 @@
+Open src/very/long/path/to/some/deeply/nested/module/file_name.rs and https://example.com/api/v1/chat/completions?model=qwen2.5&stream=true&x=1
+C:\Users\someone\AppData\Local\llm-boy-advance\config\endpoints.json

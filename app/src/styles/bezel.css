@@ -81,3 +81,8 @@ body.bare #stage { flex-direction: column-reverse; justify-content: start; }
 body.bare .screen-wrap { flex: 1; display: flex; align-items: center; }
 
 @media (prefers-reduced-motion: reduce) { .b:active { transition: none; } }
+
+/* M4: strip actions (settings window, PC typing hint) */
+.strip-btn { font: inherit; font-size: 11px; padding: 1px 8px; border-radius: 3px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; opacity: .8; }
+.strip .hint { opacity: .6; font-size: 11px; }
+body.pc-typing .strip .hint { opacity: 1; font-weight: 600; }

@@ -20,7 +20,9 @@ int main(void)
         test_mailbox_poll();
         link_update();
         app_update();
+        chat_net_update();
         linktest_publish();
+        chat_publish();
         render_step();
     }
 }

@@ -1,6 +1,7 @@
 // LLM Boy Advance - boot / title screen (spec 4.1, Pocket OS look: design renewal 2026-12).
 // Reference: docs/design/renewal/render.mjs d3Boot(), png/d3_boot.png.
 #include "app/app.h"
+#include "link/link.h"
 
 #define ROM_VERSION "v0.1.0"
 
@@ -63,6 +64,6 @@ void boot_enter(void)
 void boot_update(void)
 {
     u16 hit = key_hit();
-    if (hit & (KEY_START | KEY_A)) app_set_scene(SCENE_CHAT);
+    if (hit & (KEY_START | KEY_A)) app_set_scene(link_state() == LBA_ST_SESSION ? SCENE_MODELS : SCENE_CHAT);
     else if (hit & KEY_SELECT) app_set_scene(SCENE_SETTINGS);
 }

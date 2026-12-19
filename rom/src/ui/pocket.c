@@ -35,19 +35,22 @@ static const char *const k_icons[PK_ICON_COUNT][8] = {
     [PK_ICON_GEAR]  = { "...11...", ".1.11.1.", "..1111..", "1111.111", "111.1111", "..1111..", ".1.11.1.", "...11..." },
     [PK_ICON_CROSS] = { "........", ".1...1..", "..1.1...", "...1....", "..1.1...", ".1...1..", "........", "........" },
     [PK_ICON_LINK]  = { "........", ".11..11.", "1..11..1", "1..11..1", ".11..11.", "........", "........", "........" },
+    [PK_ICON_USER]  = { "..1111..", ".122221.", ".122221.", "..1111..", ".111111.", "12222221", "12222221", "........" },
 };
 
-void pk_icon(u8 icon, int x, int y, u8 c1, u8 c2)
+void pk_icon_cv(CanvasId cv, u8 icon, int x, int y, u8 c1, u8 c2)
 {
     if (icon >= PK_ICON_COUNT) return;
     for (int j = 0; j < 8; j++) {
         const char *row = k_icons[icon][j];
         for (int i = 0; i < 8; i++) {
-            if (row[i] == '1') px1(x + i, y + j, c1);
-            else if (row[i] == '2') px1(x + i, y + j, c2);
+            if (row[i] == '1') canvas_fill_rect(cv, x + i, y + j, 1, 1, c1);
+            else if (row[i] == '2') canvas_fill_rect(cv, x + i, y + j, 1, 1, c2);
         }
     }
 }
+
+void pk_icon(u8 icon, int x, int y, u8 c1, u8 c2) { pk_icon_cv(CANVAS_FIXED, icon, x, y, c1, c2); }
 
 int pk_text_bold(int x, int y, const char *s, u8 cut, u8 role)
 {

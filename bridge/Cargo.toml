@@ -15,6 +15,8 @@ default = []
 hw = ["dep:serialport"]
 # Host-compiled ROM link layer (rom/src/link C code) for cross tests, deadlock tests and the fuzzer
 romsim = []
+# Host-compiled ROM text code (rom/src/text) for T4 wrap equivalence and metrics export
+romtext = []
 
 [dependencies]
 serialport = { version = "4", optional = true, default-features = false }

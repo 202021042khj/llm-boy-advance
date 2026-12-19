@@ -9,6 +9,7 @@ interface Emu {
   FS: {
     writeFile(p: string, d: Uint8Array): void;
     readdir(p: string): string[];
+    readFile(p: string): Uint8Array;
     unlink(p: string): void;
   };
   setCoreSettings(s: { autoSaveStateEnable?: boolean; restoreAutoSaveStateOnLoad?: boolean }): void;
@@ -16,6 +17,7 @@ interface Emu {
   filePaths(): { gamePath: string };
   loadGame(path: string): boolean;
   toggleInput(on: boolean): void;
+  screenshot(fileName?: string): boolean;
   buttonPress(n: string): void;
   buttonUnpress(n: string): void;
   _llmSioAttach(): number;
@@ -42,6 +44,25 @@ const LS_FIELDS = ["state", "epoch", "hostSession", "frame", "wordsTotal", "null
   "pktsRx", "pktsDup", "pktsOoo", "crcErr", "lenErr", "magicErr", "naksTx", "naksRx", "rewinds", "rto", "pktsTx", "pktsRetx",
   "statusApplied", "statusRejected", "resyncs", "resyncOk", "linkLost", "nodevEnter", "nodevWords", "helloTx", "sessions",
   "stateChanges", "isrCount", "isrCyclesTotal", "isrCyclesMax", "pingsTx", "pongsRx", "oqCount", "oqSent", "oqAccepted", "lastMsgId", "ackRestored"] as const;
+
+// M4 chat result (rom/src/ui/chat.c, docs/m4/headless.md): fixed EWRAM address, u32 fields + UTF-8 tail.
+const LBAH_ADDR = 0x0203f400;
+const LBAH_MAGIC = 0x4841424c; // "LBAH"
+const LBAH_FIELDS = ["magic", "version", "frame", "scene", "linkState", "modelsRx", "modelSelected", "turnsSent", "accepts",
+  "turnEnds", "lastReason", "stopsSent", "stoppedShown", "blocksRx", "linesRx", "appendsRx", "bytesRx", "statusRx", "lastState",
+  "errorsRx", "focus", "oskLayer", "inputLen", "commitsRx", "composeRx", "histDone", "osk", "reserved"] as const;
+function readChatResult(emu: Emu): Record<string, unknown> | null {
+  const base = emu._llmSioEwramPtr();
+  if (!base) return null;
+  const off = LBAH_ADDR - 0x02000000;
+  const w = (i: number) => Atomics.load(emu.HEAPU32, ((base + off) >>> 2) + i) >>> 0;
+  if (w(0) !== LBAH_MAGIC) return { present: false };
+  const r: Record<string, unknown> = Object.fromEntries(LBAH_FIELDS.map((k, i) => [k, w(i)]));
+  const bytes = new Uint8Array(emu.HEAPU32.buffer, base + off + LBAH_FIELDS.length * 4, 4 * 64);
+  const take = (o: number) => { const b = bytes.slice(o, o + 128); const n = b.indexOf(0); return new TextDecoder().decode(b.slice(0, n < 0 ? 128 : n)); };
+  r.lastLine = take(0); r.title = take(128);
+  return r;
+}
 
 /** Reads the ROM's result struct from GBA EWRAM in the WASM heap (null if absent). */
 function readRomResult(emu: Emu, gbaAddr: number): Record<string, unknown> | null {
@@ -75,10 +96,10 @@ const KEY_NAMES = new Set(["A", "B", "SELECT", "START", "RIGHT", "LEFT", "UP", "
 /**
  * M3 test hooks (docs/m3/t7.md). Timed by emulated frames (llm-sio emuFrames).
  *   profile: "name:arg@frame;..."  e.g. "slow-slave:7@0" or "unplug:180@1500"
- *   keys:    "frame:KEY[*n];..."   e.g. "120:SELECT;140:DOWN*9;240:A" (n presses 12 frames apart)
+ *   keys:    "frame:KEY[*n][~hold];..."   e.g. "120:SELECT;140:DOWN*9;240:A;900:B~40" (n presses 12 frames apart)
  * Keys go through the core's buttonPress like the keyboard does; nothing is written to GBA memory.
  */
-function runTestHooks(emu: Emu, rings: SioRings, pump: SioPump, profile: string, keys: string) {
+function runTestHooks(emu: Emu, rings: SioRings, pump: SioPump, profile: string, keys: string, input = "") {
   type Ev = { f: number; run: () => void };
   const evs: Ev[] = [];
   for (const part of profile.split(";").map((x) => x.trim()).filter(Boolean)) {
@@ -91,14 +112,20 @@ function runTestHooks(emu: Emu, rings: SioRings, pump: SioPump, profile: string,
     } });
   }
   for (const part of keys.split(";").map((x) => x.trim()).filter(Boolean)) {
-    const m = /^(\d+):([A-Z]+)(?:\*(\d+))?$/.exec(part);
+    const m = /^(\d+):([A-Z]+)(?:\*(\d+))?(?:~(\d+))?$/.exec(part);   // M4: "~n" holds n frames
     if (!m || !KEY_NAMES.has(m[2])) { errors.push(`bad key ${part}`); continue; }
-    const n = Number(m[3] ?? 1);
+    const n = Number(m[3] ?? 1), hold = Number(m[4] ?? 4);
     for (let i = 0; i < n; i++) {
       const f = Number(m[1]) + i * 12, k = m[2][0] + m[2].slice(1).toLowerCase(); // "Select", "A", "Down"
       evs.push({ f, run: () => emu.buttonPress(k) });
-      evs.push({ f: f + 4, run: () => emu.buttonUnpress(k) });
+      evs.push({ f: f + hold, run: () => emu.buttonUnpress(k) });
     }
+  }
+  // M4: "frame:text|frame:text" -> ime_commit (the PC keyboard path, spec §8.8.6)
+  for (const part of input.split("|").filter(Boolean)) {
+    const m = /^(\d+):([\s\S]*)$/.exec(part);
+    if (!m) { errors.push(`bad input ${part}`); continue; }
+    evs.push({ f: Number(m[1]), run: () => { invoke<boolean>("ime_commit", { text: m[2] }).then((ok) => profileLog.push(`input@${rings.field(H.emuFrames)}:${ok}`)); } });
   }
   evs.sort((a, b) => a.f - b.f);
   const f0 = rings.field(H.emuFrames);
@@ -109,6 +136,57 @@ function runTestHooks(emu: Emu, rings: SioRings, pump: SioPump, profile: string,
   };
   tick();
 }
+/** PNG (data URL) of the 240x160 screen canvas for reports. */
+/** PNG (data URL) of the 240x160 frame: the core's own screenshot (the WebGL canvas reads back black). */
+function screenshotPng(emu: Emu): string | null {
+  try {
+    const name = "lba-status.png";
+    if (!emu.screenshot(name)) return null;
+    const bytes = emu.FS.readFile(`/data/screenshots/${name}`);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return `data:image/png;base64,${btoa(bin)}`;
+  } catch { return null; }
+}
+
+/**
+ * PC typing mode (spec §7.1, §8.8.6): F1 toggles. While on, a hidden textarea receives the
+ * keyboard and the OS IME; composition goes out as ime_compose (preedit), committed text as
+ * ime_commit, Backspace as KEY BS. Enter presses START (send). Arrows stay on the joypad.
+ * Rust forwards only while the ROM focus is a text field.
+ */
+function setupPcTyping(emu: Emu, input: Input) {
+  const ta = document.createElement("textarea");
+  ta.id = "ime"; ta.setAttribute("aria-label", "PC typing");
+  Object.assign(ta.style, { position: "fixed", left: "-1000px", top: "0", width: "10px", height: "10px", opacity: "0" });
+  document.body.appendChild(ta);
+  let on = false, composing = false;
+  const badge = document.getElementById("link-text")!;
+  const set = (v: boolean) => { on = v; input.setTextMode(v); if (v) ta.focus(); else ta.blur(); badge.dataset.typing = v ? "1" : ""; document.body.classList.toggle("pc-typing", v); };
+  window.addEventListener("keydown", (e) => { if (e.code === "F1" && e.isTrusted) { e.preventDefault(); set(!on); } }, true);
+  ta.addEventListener("compositionstart", () => { composing = true; });
+  ta.addEventListener("compositionupdate", (e) => { void invoke("ime_compose", { text: e.data ?? "" }); });
+  ta.addEventListener("compositionend", (e) => {
+    composing = false;
+    void invoke("ime_compose", { text: "" });
+    if (e.data) void invoke("ime_commit", { text: e.data });
+    ta.value = "";
+  });
+  ta.addEventListener("input", (e) => {
+    const ie = e as InputEvent;
+    if (composing || ie.isComposing) return;
+    if (ie.inputType === "insertText" && ie.data) void invoke("ime_commit", { text: ie.data });
+    ta.value = "";
+  });
+  ta.addEventListener("keydown", (e) => {
+    if (!on || composing || e.isComposing) return;
+    if (e.code === "Backspace") { e.preventDefault(); void invoke("ime_key", { code: 0x08 }); }
+    else if (e.code === "Enter") { e.preventDefault(); emu.buttonPress("Start"); setTimeout(() => emu.buttonUnpress("Start"), 80); }
+    else if (e.code === "Escape") { e.preventDefault(); set(false); }
+  });
+  document.getElementById("settings-btn")?.addEventListener("click", () => { void invoke("open_settings"); });
+}
+
 // Keep the last console lines (mGBA/Emscripten print there) for the status report.
 const consoleTail: string[] = [];
 for (const k of ["log", "warn", "error"] as const) {
@@ -143,7 +221,7 @@ async function boot() {
   // old host_session, queued chat) against a freshly started host. The cartridge's own SRAM
   // is the only persistence the device has (spec: offline queue, epoch boot counter).
   emu.setCoreSettings({ autoSaveStateEnable: false, restoreAutoSaveStateOnLoad: false });
-  const cfg0 = await invoke<{ sioProfile: string; keys: string }>("startup_config");
+  const cfg0 = await invoke<{ sioProfile: string; keys: string; input: string }>("startup_config");
   const q0 = new URLSearchParams(location.search);
   const testKeys = q0.get("keys") ?? cfg0.keys;
   // Test runs (LBA_KEYS / ?keys) start from a defined state: no save state, no SRAM (.sav).
@@ -166,7 +244,8 @@ async function boot() {
   const rings = new SioRings(emu.HEAPU32, emu._llmSioAttach());
   const pump = new SioPump(rings);
   pump.start();
-  runTestHooks(emu, rings, pump, q0.get("profile") ?? cfg0.sioProfile, testKeys);
+  runTestHooks(emu, rings, pump, q0.get("profile") ?? cfg0.sioProfile, testKeys, cfg0.input);
+  setupPcTyping(emu, input);
   const bootMs = Math.round(performance.now() - t0);
 
   // Link LED (spec §7.1): error > data (rx/tx moved since last check, 15 Hz throttle) > off.
@@ -219,6 +298,8 @@ async function boot() {
         pump: { ...pump.counters, lastError: pump.lastError, stalls: pump.stalls },
         profiles: profileLog,
         romResult: readRomResult(emu, cfg.romResultAddr ?? SIOT_DEFAULT_ADDR),
+        chat: readChatResult(emu),
+        screenshot: screenshotPng(emu),
         mainLoop: [emu.getMainLoopTimingMode(), emu.getMainLoopTimingValue()],
         errors,
         console: consoleTail,

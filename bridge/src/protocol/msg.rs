@@ -10,6 +10,9 @@ pub struct Hello {
     pub link_flags: u8,
     pub max_rx_payload: u16,
     pub rx_window_words: u16,
+    pub text_px: u16,
+    pub font_id: u8,
+    pub ui_lang: u8,
     pub resume_session: u32,
     pub last_conv_id: u16,
     pub last_msg_id: u16,
@@ -39,6 +42,9 @@ impl Hello {
             link_flags: b[9],
             max_rx_payload: u16le(b, 10),
             rx_window_words: u16le(b, 12),
+            text_px: u16le(b, 14),
+            font_id: b[25],
+            ui_lang: b[34],
             resume_session: u32le(b, 40),
             last_conv_id: u16le(b, 44),
             last_msg_id: u16le(b, 46),
@@ -56,6 +62,9 @@ impl Hello {
         b[9] = self.link_flags;
         b[10..12].copy_from_slice(&self.max_rx_payload.to_le_bytes());
         b[12..14].copy_from_slice(&self.rx_window_words.to_le_bytes());
+        b[14..16].copy_from_slice(&self.text_px.to_le_bytes());
+        b[25] = self.font_id;
+        b[34] = self.ui_lang;
         b[40..44].copy_from_slice(&self.resume_session.to_le_bytes());
         b[44..46].copy_from_slice(&self.last_conv_id.to_le_bytes());
         b[46..48].copy_from_slice(&self.last_msg_id.to_le_bytes());

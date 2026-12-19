@@ -7,6 +7,7 @@
 static u8  s_state;
 static u8  s_enabled;
 static u16 s_epoch;
+static u8  s_font_id = 1, s_ui_lang = 1;
 static u32 s_host_session;
 static u32 s_hello_frame;
 static u8  s_hello_sent;
@@ -23,7 +24,7 @@ static u16 s_last_msg_id;
 // SRAM layout (§8.13 #6, M3): 0 "LBAQ", 4 version u8, 5 count u8, 6 last_msg_id u16,
 // 8 host_session u32, 12 entries [msg_id u16, len u8, st u8, text 60] x 8, then crc16 u16.
 #define SRAM_MAGIC   0x5141424Cu   // "LBAQ"
-#define SRAM_VER     1u
+#define SRAM_VER     2u   // v2 (M4): 240-byte entries
 #define SRAM_ENTRY   (4 + LINK_OQ_TEXT_MAX)
 #define SRAM_BYTES   (12 + SRAM_ENTRY * LINK_OQ_MAX)
 
@@ -190,8 +191,9 @@ static void send_hello(void)
     p[10] = (u8)LBA_ROM_MAX_RX_PAYLOAD; p[11] = (u8)(LBA_ROM_MAX_RX_PAYLOAD >> 8);
     p[12] = (u8)LBA_ROM_RX_WINDOW; p[13] = (u8)(LBA_ROM_RX_WINDOW >> 8);
     p[14] = 222; p[16] = 12; p[17] = 10; p[18] = 37; p[19] = 22; p[20] = 6; p[21] = 10;
-    p[22] = 38; p[23] = 13; p[24] = 11; p[25] = 1;
+    p[22] = 38; p[23] = 13; p[24] = 11; p[25] = s_font_id;
     p[30] = 0xFF; p[31] = 0x3F; p[32] = 0x07;   // scripts 0x00073FFF
+    p[34] = s_ui_lang;
     p[35] = 0x0F;
     for (u32 k = 0; k < 4; k++) p[40 + k] = (u8)(s_host_session >> (8 * k));
     p[44] = 1;                                  // last_conv_id
@@ -234,7 +236,8 @@ void ss_dispatch(u8 type, const u8 *p, u16 len)
         oq_send_pending();
         break;
     case LBA_T_CHAT_ACCEPT:
-        if (len >= 3 && (p[2] == 0 || p[2] == 3)) oq_remove_upto((u16)(p[0] | p[1] << 8), true);
+        // 0 ok, 3 duplicate: delivered. 2 rejected_no_model: final answer, never re-sent (M4).
+        if (len >= 3 && (p[2] == 0 || p[2] == 2 || p[2] == 3)) oq_remove_upto((u16)(p[0] | p[1] << 8), true);
         break;
     default: break;
     }
@@ -277,9 +280,12 @@ void link_set_enabled(bool on)
 
 void link_update(void)
 {
-    u32 f = g_lw.frame;
     lw_watchdog();
     pk_process_rx();
+    // Read the frame AFTER RX dispatch (M4): app handlers may run across a VBlank, and the
+    // SIO ISR then stamps last_*_frame with a newer frame than an earlier `f`. Deltas are
+    // also compared signed so such a stamp can never wrap to "silent for 2^32 frames".
+    u32 f = g_lw.frame;
 
     // NO_DEVICE detection (§8.3.7): 8 x 0xFFFFFFFF in a row
     if ((s_state == LBA_ST_SESSION || s_state == LBA_ST_RESYNC || s_state == LBA_ST_HELLO_WAIT)
@@ -300,8 +306,8 @@ void link_update(void)
         if (!s_hello_sent || f - s_hello_frame >= LBA_T_HELLO_RETRY) send_hello();
         break;
     case LBA_ST_SESSION:
-        if (f - g_lw.last_nonnull_frame >= LBA_T_SILENT) { ss_link_lost(); break; }
-        if (f - g_lw.last_nonnull_frame >= LBA_T_PING && f - s_ping_frame >= LBA_T_PING) {
+        if ((s32)(f - g_lw.last_nonnull_frame) >= (s32)LBA_T_SILENT) { ss_link_lost(); break; }
+        if ((s32)(f - g_lw.last_nonnull_frame) >= (s32)LBA_T_PING && f - s_ping_frame >= LBA_T_PING) {
             s_ping_frame = f;
             u16 nonce = (u16)ss_rand();
             lw_ltx_push(lw_link_word(LBA_LT_PING, nonce, nonce >> 8, 0));
@@ -313,7 +319,7 @@ void link_update(void)
     default: break;
     }
     // Forced probe (§8.3.7): 60 f without a word because SI stayed High.
-    if (g_lw.clk_mode != LW_CLK_OFF && f - g_lw.last_word_frame >= LBA_T_SI_PROBE && !g_lw.probe_burst) {
+    if (g_lw.clk_mode != LW_CLK_OFF && (s32)(f - g_lw.last_word_frame) >= (s32)LBA_T_SI_PROBE && !g_lw.probe_burst) {
         g_lw.last_word_frame = f;
         g_lw.probe_burst = (s_state == LBA_ST_NO_DEVICE) ? 1 : LBA_T_NODEV_WORDS;
     }
@@ -327,6 +333,18 @@ void link_update(void)
 
 u8 link_state(void) { return s_state; }
 u16 link_epoch(void) { return s_epoch; }
+
+void link_set_caps(u8 font_id, u8 ui_lang)
+{
+    // spec ui_lang order is ko,en,ja (same as UiLang)
+    if (font_id == s_font_id && ui_lang == s_ui_lang) return;
+    s_font_id = font_id; s_ui_lang = ui_lang;
+    if (s_state != LBA_ST_SESSION) return;   // next HELLO carries it
+    u8 c[26];
+    for (u32 i = 0; i < sizeof c; i++) c[i] = 0;
+    c[0] = 222; c[2] = 12; c[3] = 10; c[11] = font_id; c[20] = ui_lang; c[21] = 0x0F;
+    pk_send(LBA_T_CAPS_UPDATE, c, sizeof c);
+}
 bool link_can_send(void) { return s_state == LBA_ST_SESSION && pk_can_send(); }
 void link_set_waiting(bool w) { g_lw.waiting = w; if (w) lw_poke(); }
 

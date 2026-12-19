@@ -1,6 +1,7 @@
 // LLM Boy Advance - TEST_MAILBOX storage + command dispatch (contracts.md 6).
 #ifdef TEST_MAILBOX
 #include "app/app.h"
+#include "link/link.h"
 
 EWRAM_BSS volatile LbaTestMailbox  lba_test_mailbox;
 EWRAM_BSS volatile LbaTestCounters lba_test_counters;
@@ -74,6 +75,10 @@ static u8 run(u8 cmd, u32 a0, u32 a1, const u8 *pl, u32 len)
         if (app_scene() != SCENE_TEXT_PAGE) return MB_ST_WRONG_SCENE;
         if (a0 >= FONT_CUT_COUNT || a1 >= PAL_ROLE_COUNT) return MB_ST_BAD_ARG;
         textpage_draw(pl, len, (u8)a0, (u8)a1);
+        return MB_ST_OK;
+    case MB_CMD_LINK_PACKET:
+        if (a0 > 0xFF) return MB_ST_BAD_ARG;
+        link_app_on_packet((u8)a0, pl, (u16)len);
         return MB_ST_OK;
     default:
         return MB_ST_UNKNOWN_CMD;

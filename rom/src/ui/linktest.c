@@ -49,7 +49,7 @@ static int send_echo(u16 len)
     return link_send(LBA_T_ECHO_REQ, p, len);
 }
 
-void link_app_on_packet(u8 type, const u8 *p, u16 len)
+void linktest_on_packet(u8 type, const u8 *p, u16 len)
 {
     if (type != LBA_T_ECHO_RSP || len < 5) return;
     u16 id = (u16)(p[0] | p[1] << 8);

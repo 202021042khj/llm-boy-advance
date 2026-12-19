@@ -1,4 +1,5 @@
 mod link;
+mod settings;
 
 use link::LinkState;
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -44,8 +45,10 @@ fn startup_config() -> serde_json::Value {
     // LBA_KEYS="frame:KEY[*n];..." (emulated frames since boot).
     let profile = std::env::var("LBA_SIO_PROFILE").unwrap_or_default();
     let keys = std::env::var("LBA_KEYS").unwrap_or_default();
+    // M4: LBA_INPUT="frame:text|frame:text" types text through the PC-input path (ime_commit).
+    let input = std::env::var("LBA_INPUT").unwrap_or_default();
     serde_json::json!({ "reportSecs": secs, "reportExit": exit, "romResultAddr": rom_result_addr,
-        "sioProfile": profile, "keys": keys })
+        "sioProfile": profile, "keys": keys, "input": input })
 }
 
 /// Prints `LBA_STATUS {json}` (frontend fields + Rust link counters) to stdout.
@@ -66,7 +69,9 @@ fn report_status(app: tauri::AppHandle, link: State<'_, LinkState>, mut status: 
 pub fn run() {
     tauri::Builder::default()
         .manage(LinkState::new())
-        .invoke_handler(tauri::generate_handler![link_pump, load_rom, startup_config, report_status])
+        .invoke_handler(tauri::generate_handler![link_pump, load_rom, startup_config, report_status,
+            settings::open_settings, settings::list_providers, settings::rescan, settings::save_endpoint, settings::remove_endpoint,
+            settings::set_key, settings::remove_key, settings::ime_commit, settings::ime_compose, settings::ime_key])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

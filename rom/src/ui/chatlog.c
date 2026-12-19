@@ -20,6 +20,7 @@ static u8  s_line_h;     // height of the open line
 static bool s_any;       // log has content
 static u32 s_draw_from;  // lines above this abs y are not drawn (relayout)
 static int s_scroll;     // px scrolled up from the bottom (0 = follow)
+static int s_vy = UI_BODY_Y, s_vh = UI_BODY_H;   // visible band
 
 static u8 role_cut(u8 role)
 {
@@ -48,11 +49,12 @@ static void line_open(u8 role, bool turn_first, int mode)
     canvas_fill_rect(CANVAS_LOG, 0, (int)(s_y & 255), GFX_LOG_W, s_line_h, PAL_PAPER);
     if (role == MB_ROLE_CODE)
         canvas_fill_rect(CANVAS_LOG, UI_TEXT_X - 2, (int)(s_y & 255), UI_TEXT_W + 4, s_line_h, PAL_PAPER2);
-    if (role == MB_ROLE_USER && turn_first) {
-        static const TextStyle gut = { FONT_G9, PAL_ACCENT, 0, 0 };
-        TextStyle g = gut;
-        g.cut = g_set.cut;
-        text_draw_cp(CANVAS_LOG, 2, (int)(s_y & 255), 0x203A, &g);   // '›'
+    if (role == MB_ROLE_USER)   // Pocket OS: user turns sit in a sky "bubble" band
+        canvas_fill_rect(CANVAS_LOG, UI_TEXT_X - 2, (int)(s_y & 255), UI_TEXT_W + 4, s_line_h, PK_SKY);
+    if (turn_first && (role == MB_ROLE_USER || role == MB_ROLE_MODEL)) {
+        int ay = (int)(s_y & 255) + ((s_line_h - 8) >> 1);
+        if (role == MB_ROLE_USER) pk_icon_cv(CANVAS_LOG, PK_ICON_USER, 1, ay, PK_INK, PK_FACE);
+        else pk_icon_cv(CANVAS_LOG, PK_ICON_SPARK, 1, ay, PK_TITLE, PK_TITLE);
     }
 }
 
@@ -139,16 +141,25 @@ static void layout_reset(void)
 void chatlog_apply_scroll(void)
 {
     s32 end = (s32)content_end();
-    s32 max = end - UI_BODY_H;
+    s32 max = end - s_vh;
     if (max > SCROLL_MAX) max = SCROLL_MAX;
     if (max < 0) max = 0;
     if (s_scroll > max) s_scroll = max;
     if (s_scroll < 0) s_scroll = 0;
-    s32 top = end - UI_BODY_H - s_scroll;
+    s32 top = end - s_vh - s_scroll;
     if (top < 0) top = 0;
     g_regs.bg_hofs[GFX_BG_LOG] = 0;
-    g_regs.bg_vofs[GFX_BG_LOG] = (u16)((top - UI_BODY_Y) & 0x1FF);
+    g_regs.bg_vofs[GFX_BG_LOG] = (u16)((top - s_vy) & 0x1FF);
 }
+
+void chatlog_set_view(int y, int h)
+{
+    s_vy = y; s_vh = h;
+    g_regs.win0v = (u16)((y << 8) | (y + h));
+    chatlog_apply_scroll();
+}
+
+bool chatlog_empty(void) { return !s_any; }
 
 void chatlog_scroll(int dy_px)
 {

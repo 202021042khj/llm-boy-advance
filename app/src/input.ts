@@ -1,7 +1,7 @@
 // Joypad-mode input (spec §7.1 "키 매핑"): keyboard + Gamepad API + on-screen bezel buttons.
 // Each source holds its own set; a GBA key is pressed while any source holds it.
 // Ignores e.repeat and synthetic (!isTrusted) events; releases everything on blur/hidden.
-// NOTE: text mode (PC keys passthrough, IME -> INPUT_COMPOSE/COMMIT, F1 toggle) is a later milestone.
+// Text mode (PC keys passthrough, IME -> INPUT_COMPOSE/COMMIT, F1 toggle): main.ts setupPcTyping (M4).
 
 export type Key = "Up" | "Down" | "Left" | "Right" | "A" | "B" | "L" | "R" | "Start" | "Select";
 
@@ -25,12 +25,16 @@ type Source = "kbd" | "pad" | "ptr";
 export class Input {
   private held: Record<Source, Set<Key>> = { kbd: new Set(), pad: new Set(), ptr: new Set() };
   private pressed = new Set<Key>();
+  /** PC typing mode: only arrows stay on the joypad (text goes to the IME textarea). */
+  private textMode = false;
+  setTextMode(on: boolean) { this.textMode = on; this.held.kbd.clear(); this.sync(); }
   onChange: (pressed: ReadonlySet<Key>) => void = () => {};
 
   constructor(private readonly pad: Pad) {
     window.addEventListener("keydown", (e) => {
       const k = KEYMAP[e.code];
       if (!k) return;
+      if (this.textMode && !e.code.startsWith("Arrow")) return;
       e.preventDefault(); // no page scroll on arrows, no form submit on Enter
       if (!e.isTrusted || e.repeat) return;
       this.set("kbd", k, true);

@@ -1,6 +1,7 @@
 // LLM Boy Advance - app state machine and settings.
 #include "app/app.h"
 #include "palettes.h"
+#include "link/link.h"
 
 AppSettings g_set;
 char g_title[APP_TITLE_MAX + 1];
@@ -54,6 +55,14 @@ void app_set_lang(u8 lang)
 
 u8 app_scene(void) { return s_scene; }
 
+// Incoming LBA-Link app packets (link/session.c → here).
+void link_app_on_packet(u8 type, const u8 *p, u16 len)
+{
+    if (type == LBA_T_ECHO_RSP) { linktest_on_packet(type, p, len); return; }
+    if (type >= LBA_T_MODEL_LIST_REQ && type <= LBA_T_MODEL_RESCAN) { models_on_packet(type, p, len); return; }
+    chat_on_packet(type, p, len);
+}
+
 void app_set_scene(u8 scene)
 {
     u8 prev = s_scene;
@@ -65,6 +74,7 @@ void app_set_scene(u8 scene)
     case SCENE_SETTINGS:  settings_enter((prev == SCENE_SETTINGS || prev == SCENE_LINK_TEST) ? SCENE_NONE : prev); break;
     case SCENE_TEXT_PAGE: textpage_enter(); break;
     case SCENE_LINK_TEST: linktest_enter(); break;
+    case SCENE_MODELS:    models_enter(); break;
     default: break;
     }
 }
@@ -79,12 +89,14 @@ void app_init(void)
     g_set.approvals = 0;
     app_set_theme(THEME_POCKET, GAMMA_EMULATOR);
     app_set_speed(0);
-    static const char k_title[] = "qwen2.5-coder:7b";
+#ifdef TEST_MAILBOX
+    static const char k_title[] = "qwen2.5-coder:7b";   // golden fixtures
+#else
+    static const char k_title[] = "no model";
+#endif
     app_set_title((const u8 *)k_title, sizeof(k_title) - 1);
     chatlog_clear();
-#ifndef TEST_MAILBOX
-    chatlog_seed_demo();   // static demo data (tests start with an empty log)
-#endif
+    // M4: the log is real now (HIST_REQ restores it from the bridge); no demo seed.
     TC_SET(busy, 0);
     app_set_scene(SCENE_BOOT);
 }
@@ -96,6 +108,7 @@ void app_update(void)
     case SCENE_CHAT:     chat_update(); break;
     case SCENE_SETTINGS: settings_update(); break;
     case SCENE_LINK_TEST: linktest_update(); break;
+    case SCENE_MODELS:   models_update(); break;
     default: break;
     }
 }

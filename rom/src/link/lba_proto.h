@@ -62,6 +62,32 @@
 #define LBA_T_PROTO_ERROR    0x0Fu
 #define LBA_T_CHAT_SEND      0x24u
 #define LBA_T_CHAT_ACCEPT    0x25u
+// M4 app layer (§8.8.1)
+#define LBA_T_CAPS_UPDATE    0x03u
+#define LBA_T_CAPS_ACK       0x04u
+#define LBA_T_MODEL_LIST_REQ 0x10u
+#define LBA_T_MODEL_ITEM     0x11u
+#define LBA_T_MODEL_LIST_END 0x12u
+#define LBA_T_MODEL_SELECT   0x13u
+#define LBA_T_MODEL_SELECTED 0x14u
+#define LBA_T_MODEL_RESCAN   0x15u
+#define LBA_T_BLOCK_BEGIN    0x20u
+#define LBA_T_LINE_PUT       0x21u
+#define LBA_T_STREAM_APPEND  0x22u
+#define LBA_T_BLOCK_END      0x23u
+#define LBA_T_TURN_END       0x26u
+#define LBA_T_HIST_REQ       0x28u
+#define LBA_T_HIST_DONE      0x29u
+#define LBA_T_CONV_RESET     0x2Eu
+#define LBA_T_FOCUS          0x30u
+#define LBA_T_INPUT_COMMIT   0x31u
+#define LBA_T_INPUT_COMPOSE  0x32u
+#define LBA_T_KEY            0x33u
+#define LBA_T_STATUS         0x40u
+#define LBA_T_HEARTBEAT      0x41u
+#define LBA_T_STOP           0x48u
+#define LBA_T_ERROR          0x70u
+#define LBA_T_TOAST          0x72u
 
 #define LBA_PROTO_MAJOR      1u
 #define LBA_PROTO_MINOR      0u

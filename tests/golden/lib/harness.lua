@@ -65,7 +65,7 @@ for _, f in ipairs(TC_FIELDS) do TC[f[1]] = f end
 local CMD = {
   SET_SCENE = 1, LOG_CLEAR = 2, LOG_APPEND = 3, SET_THEME = 4, SET_CUT = 5,
   KEYS = 6, SNAPSHOT = 7, RESET_COUNTERS = 8, SET_LANG = 9, SET_TITLE = 10,
-  SET_SPEED = 11, TEXT_PAGE = 12,
+  SET_SPEED = 11, TEXT_PAGE = 12, LINK_PACKET = 13,
 }
 local STATUS_NAME = { [0] = "OK", "UNKNOWN_CMD", "BAD_ARG", "FULL", "WRONG_SCENE" }
 local MB_ST_FULL = 3
@@ -88,7 +88,7 @@ local CUT = { g7 = 0, g9 = 1, g11 = 2, mono7 = 3, mono9 = 4 }
 
 -- Symbolic argument names per command: ARG_NAMES[cmd][1|2][name] = number
 local ARG_NAMES = {
-  SET_SCENE  = { { BOOT = 1, CHAT = 2, SETTINGS = 3, TEXT_PAGE = 4 } },
+  SET_SCENE  = { { BOOT = 1, CHAT = 2, SETTINGS = 3, TEXT_PAGE = 4, MODELS = 6 } },
   LOG_APPEND = { ROLE },
   SET_THEME  = { { graphite = 0, paper = 1, phosphor = 2, high_contrast = 3, pocket = 4 },
                  { emulator = 0, hardware = 1 } },

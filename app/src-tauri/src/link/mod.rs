@@ -39,20 +39,40 @@ pub struct LinkCounters {
 
 pub struct LinkState {
     inner: Mutex<(Box<dyn LinkBackend>, LinkCounters)>,
+    /// M4 chat engine shared with the settings/IME commands (None for the loopback backend).
+    pub engine: Option<std::sync::Arc<lba_bridge::chat::ChatEngine>>,
+}
+
+/// Bridge settings file (no secrets): $LBA_CONFIG, else the per-user app config dir.
+pub fn config_path() -> std::path::PathBuf {
+    if let Ok(p) = std::env::var("LBA_CONFIG") { return p.into(); }
+    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
+    #[cfg(target_os = "macos")]
+    let base = std::path::Path::new(&home).join("Library/Application Support");
+    #[cfg(windows)]
+    let base = std::path::PathBuf::from(std::env::var("APPDATA").unwrap_or(home));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let base = std::path::Path::new(&home).join(".config");
+    base.join("llm-boy-advance").join("config.json")
 }
 
 impl LinkState {
     pub fn new() -> Self {
-        let backend: Box<dyn LinkBackend> = match std::env::var("LBA_LINK_BACKEND").as_deref() {
-            Ok("loopback") => Box::new(Loopback::default()),
-            _ => Box::new(ProtocolBackend::new()),
+        let (backend, engine): (Box<dyn LinkBackend>, _) = match std::env::var("LBA_LINK_BACKEND").as_deref() {
+            Ok("loopback") => (Box::new(Loopback::default()), None),
+            _ => {
+                let secrets: std::sync::Arc<dyn lba_bridge::security::secrets::SecretStore> =
+                    std::sync::Arc::new(lba_bridge::security::secrets::KeyringStore::new());
+                let e = lba_bridge::chat::ChatEngine::new(secrets, Some(config_path()));
+                (Box::new(ProtocolBackend::new(Some(e.clone()))), Some(e))
+            }
         };
-        Self { inner: Mutex::new((backend, LinkCounters::default())) }
+        Self { inner: Mutex::new((backend, LinkCounters::default())), engine }
     }
 
     #[cfg(test)]
     fn with(backend: Box<dyn LinkBackend>) -> Self {
-        Self { inner: Mutex::new((backend, LinkCounters::default())) }
+        Self { inner: Mutex::new((backend, LinkCounters::default())), engine: None }
     }
 
     pub fn pump(&self, tx: &[u32], room: usize) -> Vec<u32> {

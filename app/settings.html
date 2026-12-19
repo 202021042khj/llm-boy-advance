@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <title>LLM Boy Advance — Settings</title>
+    <style>
+      body { font: 13px/1.45 -apple-system, "Segoe UI", sans-serif; margin: 16px; color: #1d2330; background: #f4f5f7; }
+      h1 { font-size: 16px; margin: 0 0 12px; } h2 { font-size: 13px; margin: 18px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: #5a6274; }
+      table { border-collapse: collapse; width: 100%; background: #fff; border: 1px solid #d7dae0; }
+      td, th { padding: 6px 8px; border-bottom: 1px solid #eceef2; text-align: left; vertical-align: middle; }
+      input, select { font: inherit; padding: 4px 6px; border: 1px solid #c4c8d0; border-radius: 4px; }
+      input[type=password] { width: 220px; } button { font: inherit; padding: 4px 10px; border-radius: 4px; border: 1px solid #9aa1ad; background: #fff; cursor: pointer; }
+      .ok { color: #1c7c3a; } .muted { color: #7a8190; } #msg { margin-top: 10px; min-height: 1.4em; }
+      form.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Providers and keys</h1>
+    <p class="muted">Keys are written once into the OS keychain (service <code>llm-boy-advance</code>). They are never shown again: only the last 4 characters, masked.</p>
+    <h2>Local and custom endpoints</h2>
+    <table id="eps"><thead><tr><th>Name</th><th>Base URL</th><th>Style</th><th>Key</th><th></th></tr></thead><tbody></tbody></table>
+    <form class="row" id="add-ep">
+      <input name="name" placeholder="oMLX" value="oMLX" required />
+      <input name="base_url" placeholder="http://127.0.0.1:8000/" value="http://127.0.0.1:8000/" size="26" required />
+      <select name="style"><option value="open_ai_compat">OpenAI compatible</option><option value="ollama">Ollama</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
+      <button type="submit">Add endpoint</button>
+    </form>
+    <h2>Cloud</h2>
+    <table id="cloud"><thead><tr><th>Provider</th><th>Key</th><th></th></tr></thead><tbody></tbody></table>
+    <h2>Models <button id="rescan" type="button">Rescan</button></h2>
+    <table id="models"><thead><tr><th>Model</th><th>Endpoint</th></tr></thead><tbody></tbody></table>
+    <div id="msg"></div>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>
