@@ -1,5 +1,7 @@
-//! Chat engine (M4): CHAT_SEND → provider stream → wrapped STREAM_APPEND lines to the
-//! ROM, TURN_END, STOP, model list/select, history (HIST_REQ), PC input passthrough.
+//! Chat engine (M4/M5): CHAT_SEND → agent runner (Chat mode = one step, no tools) →
+//! wrapped STREAM_APPEND lines, thought blocks, tool cards, plan and approval sheets to the
+//! ROM; TURN_END, STOP, model list/select, history (HIST_REQ), PC input passthrough, New
+//! chat, session rules and the approval verifier (APPROVAL_DECISION is the only approval input).
 //! Sync API driven from the link pump (`on_packet`, `poll`); provider I/O runs on an
 //! owned tokio runtime and comes back through channels.
 pub mod config;
@@ -13,29 +15,38 @@ use crate::providers::types::*;
 use crate::security::secrets::{self, SecretStore};
 use crate::wrap::{self, DisplayStream};
 use config::BridgeConfig;
-use futures::StreamExt;
 use models::ModelEntry;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver};
+use std::collections::VecDeque;
+use crate::agent::{self, AgentEvent, AgentSession, CardUpdate, EndReason};
+use crate::approval::{self, Gate, Outcome, Subject};
+use crate::policy::{Mode, sandbox::Workspace};
+use crate::security::audit::Audit;
+use crate::tools::ToolEnv;
+use tokio::sync::{mpsc as tmpsc, oneshot};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 pub type Out = Vec<(u8, Vec<u8>)>;
-const CONV: u16 = 1;
 const APPEND_FLUSH: Duration = Duration::from_millis(50);
 pub const SYSTEM_PROMPT: &str = "You are a helpful assistant shown on a small handheld screen. Answer concisely in the user's language. Use plain text; avoid tables and wide code.";
 
-enum TurnMsg { Ev(StreamEvent), Err(ProviderError), End }
 
 struct StoredBlock { block_id: u16, turn_id: u16, kind: u8, lines: Vec<(u8, String)> }
 
 struct Turn {
     turn_id: u16,
     block_id: Option<u16>,
-    rx: Receiver<TurnMsg>,
+    rx: tmpsc::UnboundedReceiver<AgentEvent>,
     cancel: CancellationToken,
+    soft: Arc<std::sync::atomic::AtomicBool>,
+    steer: Arc<Mutex<Vec<String>>>,
+    reason: Option<EndReason>,
+    any_text: bool,
+    step: u32,
     stream: DisplayStream,
     raw: String,
     started: Instant,
@@ -47,6 +58,7 @@ struct Turn {
     tokens: u32,
     first: bool,
     lines: Vec<String>,
+    #[allow(dead_code)]
     stop: Option<StopReason>,
     usage_out: Option<u32>,
     error: Option<ProviderError>,
@@ -59,6 +71,8 @@ pub struct EngineStats {
     pub appends_sent: u32, pub lines_sent: u32, pub errors: u32, pub hist_reqs: u32, pub models: u32,
     pub selected: Option<String>, pub last_reply_chars: u32, pub last_reply_head: String,
     pub inputs_forwarded: u32, pub focus: u8,
+    pub cards: u32, pub approvals_sent: u32, pub approvals_accepted: u32, pub approvals_rejected: u32, pub thoughts: u32,
+    pub conv: u16, pub new_chats: u32, pub mode: u8, pub last_step: u32,
 }
 
 struct Inner {
@@ -83,6 +97,18 @@ struct Inner {
     out: Out,
     stats: EngineStats,
     known: Vec<String>,
+    conv: u16,
+    mode: Mode,
+    agent: Arc<Mutex<AgentSession>>,
+    env: Arc<ToolEnv>,
+    gate: Gate,
+    appr_q: VecDeque<(Subject, oneshot::Sender<Outcome>)>,
+    appr_open: Option<(Subject, oneshot::Sender<Outcome>, u32)>,
+    views: Vec<(u16, String, Vec<(u8, String)>)>,
+    open_views: Vec<(u8, u16)>,
+    card_blocks: Vec<(u16, u16)>,
+    tick: Option<u64>,
+    text_tools: Vec<String>,
 }
 
 pub struct ChatEngine {
@@ -92,6 +118,7 @@ pub struct ChatEngine {
     cfg_path: Option<PathBuf>,
     /// Test hook: fixed model list instead of discovery.
     fixed_models: Option<Vec<ModelEntry>>,
+    audit: Arc<Audit>,
 }
 
 impl ChatEngine {
@@ -104,7 +131,10 @@ impl ChatEngine {
         let cfg = BridgeConfig::load(&cfg_path);
         Arc::new(ChatEngine { inner: Mutex::new(Inner { cfg, models: vec![], list_gen: 0, scanning: false, scan_rx: None, pending_list: None,
             selected: None, history: vec![], blocks: vec![], next_block: 1, next_turn: 1, accepted: BTreeSet::new(), turn: None,
-            cut: wrap::metrics::FONT_G9, text_px: wrap::breaker::TEXT_PX, focus: 0, input_seq: 0, err_id: 0, out: vec![], stats: EngineStats::default(), known: vec![] }),
+            cut: wrap::metrics::FONT_G9, text_px: wrap::breaker::TEXT_PX, focus: 0, input_seq: 0, err_id: 0, out: vec![], stats: EngineStats::default(), known: vec![],
+            conv: 1, mode: Mode::Chat, agent: Arc::new(Mutex::new(AgentSession { mode: Mode::Chat, ..Default::default() })), env: Arc::new(ToolEnv::new(None)), gate: Gate::new(),
+            appr_q: VecDeque::new(), appr_open: None, views: vec![], open_views: vec![], card_blocks: vec![], tick: None, text_tools: vec![] }),
+            audit: Arc::new(Audit::new(cfg_path.as_ref().map(|p| p.with_file_name("audit.jsonl")))),
             rt, secrets, cfg_path, fixed_models: fixed })
     }
 
@@ -160,15 +190,69 @@ impl ChatEngine {
                     Some(m) if m.provider.is_none() => (2, m.name.clone()),
                     Some(m) => (0, m.name.clone()),
                 };
-                if st == 0 { g.selected = m; g.stats.selected = Some(short.clone()); }
+                if st == 0 { g.selected = m; g.stats.selected = Some(short.clone()); if s.mode <= 3 && s.mode != 0 { let m = rom_mode(&mut g, s.mode); g.mode = m; g.stats.mode = m.wire(); } }
                 g.out.push((T_MODEL_SELECTED, am::model_selected(st, s.model_id, s.mode, &short)));
             },
             T_CHAT_SEND => if let Some(c) = ChatSend::decode(p) { self.on_chat(&mut g, c); },
             T_STOP => if let Some(s) = am::Stop::decode(p) {
                 g.stats.stops += 1;
-                if let Some(t) = g.turn.as_mut() { if s.turn_id == 0 || s.turn_id == t.turn_id { t.stop_requested = true; t.cancel.cancel(); } }
+                let soft = s.kind == 1;
+                if let Some(t) = g.turn.as_mut() {
+                    if s.turn_id == 0 || s.turn_id == t.turn_id {
+                        if soft { t.soft.store(true, std::sync::atomic::Ordering::SeqCst); } else { t.stop_requested = true; t.cancel.cancel(); }
+                    }
+                }
+                if !soft { deny_all_approvals(&mut g, &self.audit, 0, "stop"); }
                 let tid = g.turn.as_ref().map(|t| t.turn_id).unwrap_or(0);
                 if tid != 0 { g.out.push((T_STATUS, am::status(tid, turn_state::STOPPING, 0, 0, 0, ""))); }
+            },
+            T_APPROVAL_DECISION => if let Some(d) = approval::Decision::decode(p) {
+                let tick = g.tick; let (code, outcome) = g.gate.verify(&d, Instant::now(), tick);
+                let note = match code { approval::result::ACCEPTED => "", approval::result::HASH_MISMATCH => "request changed", approval::result::CRC_MISMATCH => "screen did not match",
+                    approval::result::TOO_EARLY => "too early", approval::result::POLICY_REFUSED => "not allowed", _ => "unknown request" };
+                g.out.push((T_APPROVAL_RESULT, approval::result_msg(d.req_id, code, note)));
+                self.audit.log("approval_decision", serde_json::json!({"req": d.req_id, "decision": d.decision, "result": code, "hold": d.hold_frames, "frames": d.frames_since_open, "viewed_full": d.flags & 1}));
+                if let Some(o) = outcome {
+                    if code == approval::result::ACCEPTED && o != Outcome::Deny { g.stats.approvals_accepted += 1; } else if code != approval::result::ACCEPTED { g.stats.approvals_rejected += 1; }
+                    if let Some((_, tx, _)) = g.appr_open.take() { let _ = tx.send(o); }
+                    if g.focus == 3 { g.focus = 0; g.stats.focus = 0; }
+                    open_next_approval(&mut g, &self.audit);
+                }
+            },
+            T_APPROVAL_ASK_WHY => {
+                if let Some(t) = g.turn.as_ref() { t.steer.lock().unwrap().push("The user asks: why do you need this? Explain briefly.".into()); }
+                g.out.push((T_TOAST, am::toast(0, "Asked the agent why")));
+            },
+            T_AGENT_CONTROL => if let Some(c) = am::AgentControl::decode(p) { self.agent_control(&mut g, c.op, c.arg); },
+            T_CONV_NEW => { if let Some(&m) = p.first() { if m <= 3 { g.mode = rom_mode(&mut g, m); } } self.agent_control(&mut g, am::agent_op::NEW_CHAT, 0); },
+            T_SETTINGS_SET => if p.len() >= 2 {
+                match p[0] {
+                    1 => { let m = rom_mode(&mut g, p[1]); g.mode = m; g.stats.mode = m.wire(); g.agent.lock().unwrap().mode = m; }
+                    2 => { g.agent.lock().unwrap().ask_all = p[1] != 0; }
+                    _ => {}
+                }
+            },
+            T_RULE_LIST_REQ => send_rules(&mut g),
+            T_RULE_REVOKE => if p.len() >= 2 {
+                let id = u16::from_le_bytes([p[0], p[1]]);
+                let ok = g.agent.lock().unwrap().rules.revoke(id);
+                if ok { g.out.push((T_TOAST, am::toast(0, "Rule revoked"))); self.audit.log("rule_revoke", serde_json::json!({"id": id})); }
+                send_rules(&mut g);
+            },
+            T_VIEW_OPEN => if let Some(v) = am::ViewOpen::decode(p) {
+                let (title, rows) = g.views.iter().find(|x| x.0 == v.ref_id).map(|x| (x.1.clone(), x.2.clone())).unwrap_or_else(|| ("(not available)".into(), vec![]));
+                let add = rows.iter().filter(|r| r.0 == 1).count() as u16; let del = rows.iter().filter(|r| r.0 == 2).count() as u16;
+                g.open_views.retain(|x| x.0 != v.view); g.open_views.push((v.view, v.ref_id));
+                g.out.push((T_VIEW_INFO, am::view_info(v.view, rows.len() as u16, add, del, 0, &title)));
+            },
+            T_PAGE_REQ => if let Some(r) = am::PageReq::decode(p) {
+                if let Some(&(_, rf)) = g.open_views.iter().find(|x| x.0 == r.view) {
+                    let rows: Vec<(u8, String)> = g.views.iter().find(|x| x.0 == rf).map(|x| x.2.iter().skip(r.row_off as usize).take(r.rows.min(26) as usize).map(|(k, t)| (*k, am::trunc(t, 120).to_string())).collect()).unwrap_or_default();
+                    // ≤ ~900 bytes per packet
+                    let mut first = r.row_off; let mut chunk: Vec<(u8, String)> = vec![]; let mut bytes = 0;
+                    for row in rows { if bytes + row.1.len() + 2 > 900 && !chunk.is_empty() { g.out.push((T_TEXT_ROWS, am::text_rows(r.view, first, &chunk))); first += chunk.len() as u16; chunk.clear(); bytes = 0; } bytes += row.1.len() + 2; chunk.push(row); }
+                    g.out.push((T_TEXT_ROWS, am::text_rows(r.view, first, &chunk)));
+                }
             },
             T_HIST_REQ => if let Some(h) = am::HistReq::decode(p) { g.stats.hist_reqs += 1; send_hist(&mut g, h); },
             T_FOCUS => if let Some(f) = am::Focus::decode(p) { g.focus = f.focus; g.stats.focus = f.focus; },
@@ -203,30 +287,105 @@ impl ChatEngine {
         // user block replaces the ROM's local echo
         g.known = secrets::known_values(self.secrets.as_ref());
         let lines = wrap::display_lines(&text, &g.known, g.cut, g.text_px);
-        g.out.push((T_BLOCK_BEGIN, am::block_begin(CONV, ub, turn_id, kind::USER, 0x04)));
+        g.out.push((T_BLOCK_BEGIN, am::block_begin(g.conv, ub, turn_id, kind::USER, 0x04)));
         for (i, l) in lines.iter().enumerate() {
             let last = if i + 1 == lines.len() { 0x10 } else { 0 };
-            g.out.push((T_LINE_PUT, am::line_put(CONV, ub, i as u16, role::USER, last, l)));
+            g.out.push((T_LINE_PUT, am::line_put(g.conv, ub, i as u16, role::USER, last, l)));
         }
-        g.out.push((T_BLOCK_END, am::block_end(CONV, ub, lines.len() as u16, 0)));
+        g.out.push((T_BLOCK_END, am::block_end(g.conv, ub, lines.len() as u16, 0)));
         g.blocks.push(StoredBlock { block_id: ub, turn_id, kind: kind::USER, lines: lines.iter().map(|l| (role::USER, l.clone())).collect() });
         // this app's keys never enter the model context
         let ctx_text = crate::security::redact::redact(&text, &g.known);
         g.history.push(Message::text(Role::User, ctx_text));
         g.out.push((T_STATUS, am::status(turn_id, turn_state::THINKING, 0, 0, 0x04 | if model.local { 0x02 } else { 0 }, "")));
-        // start the provider stream
-        let (tx, rx) = channel();
-        let cancel = CancellationToken::new();
-        let req = ChatRequest { model: model.name.clone(), system: Some(SYSTEM_PROMPT.into()), messages: g.history.clone(), max_tokens: Some(4096), temperature: Some(0.7), num_ctx: Some(8192) };
-        let p = model.provider.clone().unwrap();
-        let ct = cancel.clone();
-        self.rt.spawn(run_stream(p, req, ct, tx));
+        // start the agent runner (Chat mode = one step, no tools)
+        let (tx, rx) = tmpsc::unbounded_channel();
+        let ctl = agent::Controls::default();
+        let (cancel, soft, steer) = (ctl.cancel.clone(), ctl.soft.clone(), ctl.steer.clone());
+        g.agent.lock().unwrap().mode = g.mode;
+        let text_tools = g.text_tools.iter().any(|m| *m == model.name);
+        let cfg = agent::RunCfg { provider: model.provider.clone().unwrap(), model: model.name.clone(), local: model.local, text_tools,
+            max_steps: if model.local { 16 } else { 25 }, small: false, max_tokens: 4096, known_secrets: g.known.clone() };
+        self.rt.spawn(agent::run_turn(cfg, g.history.clone(), g.agent.clone(), g.env.clone(), ctl, tx));
         let now = Instant::now();
         let ds = DisplayStream::new(g.known.clone(), g.cut, g.text_px);
-        g.turn = Some(Turn { turn_id, block_id: None, rx, cancel, stream: ds, raw: String::new(), started: now, last_token: now, last_hb: now, last_flush: now,
+        g.turn = Some(Turn { turn_id, block_id: None, rx, cancel, soft, steer, reason: None, any_text: false, step: 0, stream: ds, raw: String::new(), started: now, last_token: now, last_hb: now, last_flush: now,
             pending: vec![], stop_requested: false, tokens: 0, first: true, lines: vec![], stop: None, usage_out: None, error: None });
         g.stats.turns_started += 1;
     }
+
+    fn agent_control(&self, g: &mut Inner, op: u8, arg: u32) {
+        use am::agent_op::*;
+        match op {
+            NEW_CHAT => {
+                if g.turn.is_some() { g.out.push((T_TOAST, am::toast(0, "Stop the agent first"))); return; }
+                deny_all_approvals(g, &self.audit, 3, "new chat");
+                g.history.clear(); g.blocks.clear(); g.card_blocks.clear(); g.views.clear();
+                g.agent.lock().unwrap().reset();
+                let m = g.mode; g.agent.lock().unwrap().mode = m;
+                g.conv = g.conv.wrapping_add(1).max(1);
+                g.stats.conv = g.conv; g.stats.new_chats += 1;
+                g.out.push((T_CONV_RESET, am::conv_reset(g.conv, 1)));
+                g.out.push((T_PLAN_RESET, am::plan_reset(1, 0, 0, 0, "")));
+                self.audit.log("new_chat", serde_json::json!({"conv": g.conv}));
+            }
+            UNDO_LAST => {
+                if g.turn.is_some() { g.out.push((T_TOAST, am::toast(0, "Stop the agent first"))); return; }
+                let r = { let mut a = g.agent.lock().unwrap(); crate::tools::undo_last(&g.env, &mut a.tools) };
+                let msg = match r { Ok((step, n)) => format!("Reverted {n} file(s) from step {step}"), Err(e) => e };
+                self.audit.log("undo", serde_json::json!({"result": msg}));
+                g.out.push((T_TOAST, am::toast(0, am::trunc(&msg, 80))));
+            }
+            APPROVE_PLAN => {
+                if g.mode == Mode::Plan { g.mode = Mode::Agent; g.agent.lock().unwrap().mode = Mode::Agent; g.stats.mode = 1; g.out.push((T_TOAST, am::toast(0, "Plan approved: Agent mode"))); }
+            }
+            ASK_WHY => {
+                if let Some(t) = g.turn.as_ref() { t.steer.lock().unwrap().push("The user asks: why do you need this? Explain briefly.".into()); }
+                g.out.push((T_TOAST, am::toast(0, "Asked the agent why")));
+            }
+            COMPACT => g.out.push((T_TOAST, am::toast(0, "Context is small; nothing to compact"))),
+            _ => { let _ = arg; }
+        }
+    }
+
+    /// Agent workspace (desktop settings). Rules, taint and read-set are dropped (§10.8.6).
+    pub fn set_workspace(&self, path: Option<&std::path::Path>, app_dirs: &[PathBuf]) -> Result<String, String> {
+        let ws = match path { Some(p) => Some(Arc::new(Workspace::open(p, app_dirs).map_err(|e| e.to_string())?)), None => None };
+        let mut g = self.inner.lock().unwrap();
+        let root = ws.as_ref().map(|w| w.root.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut env = ToolEnv::new(ws);
+        env.session_dir = self.cfg_path.as_ref().map(|p| p.with_file_name("sessions").join("current"));
+        if let Some(d) = &self.cfg_path { env.app_markers.push(d.parent().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()); }
+        g.env = Arc::new(env);
+        g.agent.lock().unwrap().reset();
+        self.audit.log("workspace", serde_json::json!({"root": root}));
+        Ok(root)
+    }
+    /// Test hook / desktop: replace the tool environment (web policy, resolver, env source).
+    pub fn set_tool_env(&self, env: ToolEnv) { let mut g = self.inner.lock().unwrap(); g.env = Arc::new(env); g.agent.lock().unwrap().reset(); }
+    pub fn set_mode(&self, m: Mode) { let mut g = self.inner.lock().unwrap(); g.mode = m; g.stats.mode = m.wire(); g.agent.lock().unwrap().mode = m; }
+    /// Models (by name) that must use the text tool protocol.
+    pub fn set_text_tools(&self, names: Vec<String>) { self.inner.lock().unwrap().text_tools = names; }
+    /// Link tick source (ROM STATUS words seen by the host link).
+    pub fn set_tick(&self, t: u64) { self.inner.lock().unwrap().tick = Some(t); }
+    /// LINK_LOST / epoch change: open approvals close as Deny and are never revived.
+    pub fn link_lost(&self) { let mut g = self.inner.lock().unwrap(); deny_all_approvals(&mut g, &self.audit, 0, "link lost"); }
+    /// Desktop input guard saw synthetic input while a sheet was open: invalidate and re-issue.
+    pub fn report_injected_input(&self, source: &str) {
+        let mut g = self.inner.lock().unwrap();
+        self.audit.log("injected_input", serde_json::json!({"source": source}));
+        if let Some((subj, tx, _)) = g.appr_open.take() {
+            if let Some(req) = g.gate.close_deny() { g.out.push((T_APPROVAL_CANCEL, approval::cancel_msg(req, 1))); }
+            g.appr_q.push_front((subj, tx));
+            g.out.push((T_TOAST, am::toast(0, "synthetic input detected")));
+            open_next_approval(&mut g, &self.audit);
+        }
+    }
+    pub fn rules(&self) -> Vec<String> { self.inner.lock().unwrap().agent.lock().unwrap().rules.list.iter().map(|r| r.label()).collect() }
+    pub fn revoke_rule(&self, id: u16) -> bool { let g = self.inner.lock().unwrap(); let ok = g.agent.lock().unwrap().rules.revoke(id); ok }
+    pub fn audit_events(&self) -> Vec<String> { self.audit.events() }
+    pub fn history(&self) -> Vec<Message> { self.inner.lock().unwrap().history.clone() }
+    pub fn tainted(&self) -> bool { self.inner.lock().unwrap().agent.lock().unwrap().taint.on }
 
     /// PC keyboard / OS IME passthrough (spec §8.8.6): only while the ROM focus is text input or OSK.
     pub fn ime_commit(&self, text: &str) -> bool {
@@ -265,28 +424,29 @@ impl ChatEngine {
                 send_list(&mut g);
             }
         }
-        poll_turn(&mut g);
+        poll_turn(&mut g, &self.audit);
         std::mem::take(&mut g.out)
     }
 }
 
-async fn run_stream(p: Arc<dyn crate::providers::ChatProvider>, req: ChatRequest, cancel: CancellationToken, tx: Sender<TurnMsg>) {
-    match p.stream(req, cancel.clone()).await {
-        Err(e) => { let _ = tx.send(TurnMsg::Err(e)); }
-        Ok(mut s) => {
-            loop {
-                tokio::select! {
-                    _ = cancel.cancelled() => { let _ = tx.send(TurnMsg::Ev(StreamEvent::Done(StopReason::Cancelled))); break; }
-                    ev = s.next() => match ev {
-                        None => break,
-                        Some(Ok(e)) => { let done = matches!(e, StreamEvent::Done(_)); if tx.send(TurnMsg::Ev(e)).is_err() || done { break; } }
-                        Some(Err(e)) => { let _ = tx.send(TurnMsg::Err(e)); break; }
-                    }
-                }
-            }
-        }
+/// Mode requested by the ROM. Agent-Edit needs the desktop opt-in; otherwise Agent + toast.
+fn rom_mode(g: &mut Inner, m: u8) -> Mode {
+    let want = Mode::from_wire(m);
+    if want == Mode::AgentEdit && !g.cfg.agent_edit_enabled {
+        g.out.push((T_TOAST, am::toast(0, "Agent-Edit: set on desktop")));
+        return Mode::Agent;
     }
-    let _ = tx.send(TurnMsg::End);
+    want
+}
+
+fn send_rules(g: &mut Inner) {
+    let list = g.agent.lock().unwrap().rules.list.clone();
+    let total = list.len().min(255) as u8;
+    if list.is_empty() { g.out.push((T_RULE_ITEM, am::rule_item(0, 0, 0, 0, ""))); return; }
+    for (i, r) in list.iter().enumerate().take(32) {
+        let k = match r.kind { crate::policy::rules::RuleKind::Write => 0, crate::policy::rules::RuleKind::Run => 1, crate::policy::rules::RuleKind::Fetch => 2 };
+        g.out.push((T_RULE_ITEM, am::rule_item(i as u8, total, r.id, k, am::trunc(&r.label(), 120))));
+    }
 }
 
 fn send_list(g: &mut Inner) {
@@ -321,14 +481,14 @@ fn send_hist(g: &mut Inner, h: am::HistReq) {
     let mut out = vec![];
     for &i in &picked {
         let b = &g.blocks[i];
-        out.push((T_BLOCK_BEGIN, am::block_begin(CONV, b.block_id, b.turn_id, b.kind, 0x01)));
+        out.push((T_BLOCK_BEGIN, am::block_begin(g.conv, b.block_id, b.turn_id, b.kind, 0x01)));
         for (k, (r, l)) in b.lines.iter().enumerate() {
             let last = if k + 1 == b.lines.len() { 0x10 } else { 0 };
-            out.push((T_LINE_PUT, am::line_put(CONV, b.block_id, k as u16, *r, 0x01 | last, l)));
+            out.push((T_LINE_PUT, am::line_put(g.conv, b.block_id, k as u16, *r, 0x01 | last, l)));
         }
-        out.push((T_BLOCK_END, am::block_end(CONV, b.block_id, b.lines.len() as u16, 0)));
+        out.push((T_BLOCK_END, am::block_end(g.conv, b.block_id, b.lines.len() as u16, 0)));
     }
-    out.push((T_HIST_DONE, am::hist_done(CONV, first, last, more)));
+    out.push((T_HIST_DONE, am::hist_done(g.conv, first, last, more)));
     g.out.extend(out);
 }
 
@@ -352,7 +512,7 @@ fn flush_appends(g: &mut Inner, force: bool) {
             let piece = am::trunc(rest, 200);
             let last_piece = piece.len() == rest.len();
             let f = if last_piece { flags } else { 0x02 };
-            g.out.push((T_STREAM_APPEND, am::stream_append(CONV, bid, a.line_idx, off.min(255) as u8, f, piece)));
+            g.out.push((T_STREAM_APPEND, am::stream_append(g.conv, bid, a.line_idx, off.min(255) as u8, f, piece)));
             g.stats.appends_sent += 1;
             off += piece.len(); rest = &rest[piece.len()..];
             if last_piece { break; }
@@ -362,27 +522,154 @@ fn flush_appends(g: &mut Inner, force: bool) {
     t.last_flush = Instant::now();
 }
 
-fn poll_turn(g: &mut Inner) {
+/// Close the open model text block (a card, thought or the end of the turn follows).
+fn close_text_block(g: &mut Inner, bflags: u8) {
     let Some(t) = g.turn.as_mut() else { return };
+    if t.block_id.is_none() { return; }
+    let mut v = vec![]; t.stream.finish(&mut v); t.pending.extend(v);
+    flush_appends(g, true);
+    let t = g.turn.as_mut().unwrap();
+    let b = t.block_id.take().unwrap();
+    let lines = std::mem::take(&mut t.lines);
+    let tid = t.turn_id;
+    t.stream = DisplayStream::new(g.known.clone(), g.cut, g.text_px);
+    g.out.push((T_BLOCK_END, am::block_end(g.conv, b, lines.len() as u16, bflags)));
+    g.blocks.push(StoredBlock { block_id: b, turn_id: tid, kind: kind::MODEL, lines: lines.into_iter().map(|l| (role::MODEL, l)).collect() });
+}
+
+fn new_block(g: &mut Inner) -> u16 { let b = g.next_block; g.next_block += 1; b }
+
+fn emit_thought(g: &mut Inner, secs: u32, text: &str) {
+    close_text_block(g, 0);
+    let tid = g.turn.as_ref().map(|t| t.turn_id).unwrap_or(0);
+    let b = new_block(g);
+    // line 0 = collapsed summary; lines 1..=6 = first redacted lines (shown when A expands)
+    let mut lines = vec![format!("thought for {secs}s")];
+    for l in wrap::display_lines(text, &g.known, g.cut, g.text_px).into_iter().filter(|l| !l.trim().is_empty()).take(6) { lines.push(l); }
+    g.out.push((T_BLOCK_BEGIN, am::block_begin(g.conv, b, tid, kind::THOUGHT, 0)));
+    for (i, l) in lines.iter().enumerate() {
+        let last = if i + 1 == lines.len() { 0x10 } else { 0 };
+        g.out.push((T_LINE_PUT, am::line_put(g.conv, b, i as u16, role::THOUGHT, last, l)));
+    }
+    g.out.push((T_BLOCK_END, am::block_end(g.conv, b, lines.len() as u16, 0)));
+    g.blocks.push(StoredBlock { block_id: b, turn_id: tid, kind: kind::THOUGHT, lines: lines.into_iter().map(|l| (role::THOUGHT, l)).collect() });
+    g.stats.thoughts += 1;
+}
+
+const VERBS: [&str; 8] = ["READ", "LIST", "SEARCH", "WRITE", "EDIT", "RUN", "FETCH", "PLAN"];
+const STATUS_WORDS: [&str; 9] = ["queued", "wait", "running", "ok", "error", "denied", "blocked", "skipped", "stopped"];
+
+fn emit_card(g: &mut Inner, c: &CardUpdate) {
+    close_text_block(g, 0);
+    let tid = g.turn.as_ref().map(|t| t.turn_id).unwrap_or(0);
+    let arg = crate::security::redact::redact(&c.arg, &g.known);
+    let summary = crate::security::redact::redact(&c.summary, &g.known);
+    let block = match g.card_blocks.iter().find(|(id, _)| *id == c.card_id) {
+        Some((_, b)) => *b,
+        None => {
+            let b = new_block(g);
+            g.card_blocks.push((c.card_id, b)); if g.card_blocks.len() > 64 { g.card_blocks.remove(0); }
+            // anchor block: one CARD_BODY line so a ROM without card support still shows it
+            let line = format!("{} {}", VERBS.get(c.tool as usize).unwrap_or(&"TOOL"), am::trunc(&arg, 120));
+            g.out.push((T_BLOCK_BEGIN, am::block_begin_ref(g.conv, b, tid, kind::CARD_ANCHOR, 0, c.card_id)));
+            g.out.push((T_LINE_PUT, am::line_put(g.conv, b, 0, role::CARD_BODY, 0x10, &line)));
+            g.out.push((T_BLOCK_END, am::block_end(g.conv, b, 1, 0)));
+            g.blocks.push(StoredBlock { block_id: b, turn_id: tid, kind: kind::CARD_ANCHOR, lines: vec![(role::CARD_BODY, line)] });
+            g.stats.cards += 1;
+            b
+        }
+    };
+    let mut flags = c.flags; if !c.preview.is_empty() { flags |= 2; }
+    let summary = if c.lenient && c.status == agent::card::OK { format!("{summary} (parsed from text)") } else { summary };
+    g.out.push((T_CARD_UPSERT, am::card_upsert(c.card_id, block, c.step, c.tool, c.status, c.risk, flags, c.elapsed_ds, c.card_id, &arg, am::trunc(&summary, 120))));
+    if matches!(c.status, agent::card::OK | agent::card::ERROR) {
+        let n = c.preview.len().min(6) as u8;
+        for (i, (k, t)) in c.preview.iter().take(6).enumerate() {
+            let t = crate::security::redact::redact(t, &g.known);
+            g.out.push((T_CARD_PREVIEW, am::card_preview(c.card_id, i as u8, n, *k, am::trunc(&t, 200))));
+        }
+    }
+    // keep a status word in the anchor for HIST_REQ replays
+    if let Some(sb) = g.blocks.iter_mut().find(|b| b.block_id == block) {
+        let base = sb.lines[0].1.split(" \u{b7} ").next().unwrap_or("").to_string();
+        sb.lines[0].1 = format!("{base} \u{b7} {}", STATUS_WORDS.get(c.status as usize).unwrap_or(&""));
+    }
+}
+
+fn emit_plan(g: &mut Inner, t: &crate::tools::TodoState) {
+    let done = t.items.iter().filter(|i| i.1 == 2).count() as u8;
+    g.out.push((T_PLAN_RESET, am::plan_reset(1, t.items.len() as u8, done, 0, am::trunc(&t.goal, 120))));
+    for (i, (txt, st)) in t.items.iter().enumerate() { g.out.push((T_PLAN_ITEM, am::plan_item(1, i as u8, *st, am::trunc(txt, 80)))); }
+}
+
+/// Open the next queued approval if none is open (one at a time, FIFO).
+fn open_next_approval(g: &mut Inner, audit: &Audit) {
+    if g.gate.pending.is_some() { return; }
+    let Some((subj, tx)) = g.appr_q.pop_front() else { return };
+    if tx.is_closed() { return open_next_approval(g, audit); }
+    let req_id = g.gate.next_id();
+    let qlen = (g.appr_q.len() + 1).min(255) as u8;
+    let enc = approval::encode(&subj, req_id, 1, qlen);
+    g.gate.open(&enc, req_id, &subj, Instant::now(), g.tick);
+    g.out.push((T_APPROVAL_REQ, enc.req.clone()));
+    for p in &enc.parts { g.out.push((T_APPROVAL_PART, p.clone())); }
+    // approval focus at once: PC text passthrough off (§8.8.6, §10.9.4)
+    g.focus = 3; g.stats.focus = 3;
+    // full text for the viewer (VIEW_OPEN kind 0 diff / 2 approval_full_text)
+    let mut rows: Vec<(u8, String)> = vec![];
+    for l in subj.target.lines() { rows.push((3, approval::visible(l).0)); }
+    for l in subj.diff.lines() { rows.push((if l.starts_with('+') && !l.starts_with("+++") { 1 } else if l.starts_with('-') && !l.starts_with("---") { 2 } else if l.starts_with("@@") { 3 } else { 0 }, approval::visible(l).0)); }
+    g.views.retain(|v| v.0 != subj.view_ref); g.views.push((subj.view_ref, subj.title.clone(), rows)); if g.views.len() > 8 { g.views.remove(0); }
+    audit.log("approval_req", serde_json::json!({"req": req_id, "tool": subj.tool.name(), "risk": subj.risk as u8, "target": crate::security::redact::redact(&subj.target, &g.known), "hash": format!("{:02x?}", enc.hash), "scope": subj.scope}));
+    g.stats.approvals_sent += 1;
+    g.appr_open = Some((subj, tx, req_id));
+}
+
+/// Close the open approval as Deny (STOP, link lost, epoch change) and drop the queue.
+fn deny_all_approvals(g: &mut Inner, audit: &Audit, reason: u8, why: &str) {
+    if let Some(req) = g.gate.close_deny() {
+        g.out.push((T_APPROVAL_CANCEL, approval::cancel_msg(req, reason)));
+        audit.log("approval_closed", serde_json::json!({"req": req, "why": why}));
+    }
+    if let Some((_, tx, _)) = g.appr_open.take() { let _ = tx.send(Outcome::Deny); }
+    for (_, tx) in g.appr_q.drain(..) { let _ = tx.send(Outcome::Deny); }
+    if g.focus == 3 { g.focus = 0; g.stats.focus = 0; }
+}
+
+fn poll_turn(g: &mut Inner, audit: &Audit) {
+    if g.turn.is_none() { return; }
     let mut ended = false;
     loop {
-        match t.rx.try_recv() {
-            Ok(TurnMsg::Ev(StreamEvent::TextDelta(s))) => {
+        let t = g.turn.as_mut().unwrap();
+        let ev = match t.rx.try_recv() { Ok(e) => e, Err(tmpsc::error::TryRecvError::Empty) => break, Err(_) => { ended = true; break; } };
+        match ev {
+            AgentEvent::Text(s) => {
                 if t.block_id.is_none() {
-                    let b = g.next_block; g.next_block += 1; t.block_id = Some(b);
-                    g.out.push((T_BLOCK_BEGIN, am::block_begin(CONV, b, t.turn_id, kind::MODEL, 0x02)));
+                    let b = g.next_block; g.next_block += 1;
+                    let t = g.turn.as_mut().unwrap(); t.block_id = Some(b);
+                    g.out.push((T_BLOCK_BEGIN, am::block_begin(g.conv, b, t.turn_id, kind::MODEL, 0x02)));
                 }
-                if t.first { t.first = false; }
+                let t = g.turn.as_mut().unwrap();
+                t.first = false; t.any_text = true;
                 t.tokens += 1; t.last_token = Instant::now();
                 t.raw.push_str(&s);
                 let mut v = vec![]; t.stream.push(&s, &mut v); t.pending.extend(v);
             }
-            Ok(TurnMsg::Ev(StreamEvent::Done(r))) => { t.stop = Some(r); }
-            Ok(TurnMsg::Ev(StreamEvent::Usage { output, .. })) => { if output.is_some() { t.usage_out = output; } }
-            Ok(TurnMsg::Ev(_)) => {}
-            Ok(TurnMsg::Err(e)) => { t.error = Some(e); }
-            Ok(TurnMsg::End) | Err(std::sync::mpsc::TryRecvError::Disconnected) => { ended = true; break; }
-            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+            AgentEvent::Thought { secs, text } => { t.last_token = Instant::now(); emit_thought(g, secs, &text); }
+            AgentEvent::Step { step, max, activity } => {
+                if max > 0 { t.step = step; }
+                let (tid, el, st) = (t.turn_id, t.started.elapsed().as_secs() as u16, t.step);
+                let total = if max > 0 { max } else { 0 };
+                g.out.push((T_STATUS, am::status_step(tid, turn_state::THINKING, el, st.min(255) as u8, total.min(255) as u8, 0, am::trunc(&crate::security::redact::redact(&activity, &g.known), 60))));
+                g.stats.last_step = st;
+            }
+            AgentEvent::Card(c) => emit_card(g, &c),
+            AgentEvent::Approval(subj, tx) => { g.appr_q.push_back((subj, tx)); open_next_approval(g, audit); }
+            AgentEvent::Plan(tp) => emit_plan(g, &tp),
+            AgentEvent::Toast(s) => { let s = crate::security::redact::redact(&s, &g.known); g.out.push((T_TOAST, am::toast(0, am::trunc(&s, 80)))); }
+            AgentEvent::Usage(n) => t.usage_out = Some(n),
+            AgentEvent::Error(e) => t.error = Some(e),
+            AgentEvent::Done { reason, history, step } => { t.reason = Some(reason); t.step = step; g.history = history; ended = true; break; }
         }
     }
     let t = g.turn.as_mut().unwrap();
@@ -396,24 +683,27 @@ fn poll_turn(g: &mut Inner) {
         g.out.push((T_STATUS, am::status(tid, st, el, tps, if st == turn_state::THINKING { 0x04 } else { 0 }, "")));
     }
     if !ended { flush_appends(g, false); return; }
-    // finish the turn
+    // ---- finish the turn
     let t = g.turn.as_mut().unwrap();
-    let stopped = t.stop_requested || t.stop == Some(StopReason::Cancelled);
-    // A reasoning model can spend the whole budget thinking and end with no answer text.
-    // Never end such a turn silently: put a visible note in the log instead.
-    if t.raw.is_empty() && !stopped && t.error.is_none() {
-        let note = if t.stop == Some(StopReason::MaxTokens) { "(no answer: reasoning used the token limit)" } else { "(no answer from model)" };
-        let b = g.next_block; g.next_block += 1; t.block_id = Some(b);
-        g.out.push((T_BLOCK_BEGIN, am::block_begin(CONV, b, t.turn_id, kind::MODEL, 0x02)));
+    let reason_ev = t.reason.unwrap_or(EndReason::Error);
+    let stopped = t.stop_requested || reason_ev == EndReason::Stopped;
+    if !t.any_text && !stopped && t.error.is_none() && t.reason == Some(EndReason::Complete) && g.mode == Mode::Chat {
+        // A reasoning model can spend the whole budget thinking: never end silently.
+        let note = "(no answer from model)";
+        let b = g.next_block; g.next_block += 1;
+        let t = g.turn.as_mut().unwrap(); t.block_id = Some(b);
+        g.out.push((T_BLOCK_BEGIN, am::block_begin(g.conv, b, t.turn_id, kind::MODEL, 0x02)));
         let mut v = vec![]; t.stream.push(note, &mut v); t.pending.extend(v);
     }
-    let mut v = vec![]; t.stream.finish(&mut v); t.pending.extend(v);
-    if t.block_id.is_some() { flush_appends(g, true); }
-    let t = g.turn.take().unwrap();
+    let t = g.turn.as_ref().unwrap();
     let (reason, bflags) = if stopped { (turn_end::STOPPED, 0x01) }
         else if t.error.is_some() { (turn_end::ERROR, 0x04) }
-        else if t.stop == Some(StopReason::MaxTokens) { (turn_end::LENGTH, 0) }
-        else { (turn_end::COMPLETE, 0) };
+        else { match reason_ev {
+            EndReason::Length => (turn_end::LENGTH, 0), EndReason::Interrupted => (turn_end::INTERRUPTED, 0x02), EndReason::StepLimit => (turn_end::STEP_LIMIT, 0),
+            EndReason::LoopDetected => (turn_end::LOOP_DETECTED, 0), EndReason::Error => (turn_end::ERROR, 0x04), _ => (turn_end::COMPLETE, 0) } };
+    close_text_block(g, bflags);
+    deny_all_approvals(g, audit, 0, "turn ended");
+    let t = g.turn.take().unwrap();
     if let Some(e) = &t.error {
         if !stopped {
             g.err_id += 1; let id = g.err_id;
@@ -426,14 +716,12 @@ fn poll_turn(g: &mut Inner) {
             g.stats.errors += 1;
         }
     }
-    if let Some(b) = t.block_id {
-        g.out.push((T_BLOCK_END, am::block_end(CONV, b, t.lines.len() as u16, bflags)));
-        g.blocks.push(StoredBlock { block_id: b, turn_id: t.turn_id, kind: kind::MODEL, lines: t.lines.iter().map(|l| (role::MODEL, l.clone())).collect() });
+    // history: keep user/assistant alternation and mark interruptions
+    match g.history.last() {
+        Some(m) if m.role == Role::User => g.history.push(Message::text(Role::Assistant, if t.raw.is_empty() { "[no answer]".to_string() } else if stopped { format!("{} [interrupted]", t.raw) } else { t.raw.clone() })),
+        Some(m) if m.role == Role::Assistant && stopped => { let mut m2 = m.clone(); m2.parts.push(Part::Text(" [interrupted]".into())); *g.history.last_mut().unwrap() = m2; }
+        _ => {}
     }
-    let mut reply = t.raw.clone();
-    if stopped { reply.push_str(" [interrupted]"); }
-    // keep user/assistant alternation even when the model gave no text
-    g.history.push(Message::text(Role::Assistant, if t.raw.is_empty() { "[no answer]".into() } else { reply }));
     let dur = t.started.elapsed().as_secs() as u16;
     g.out.push((T_TURN_END, am::turn_end(t.turn_id, reason, t.usage_out.unwrap_or(t.tokens), 0, dur)));
     g.out.push((T_STATUS, am::status(t.turn_id, turn_state::IDLE, dur, 0, 0, "")));

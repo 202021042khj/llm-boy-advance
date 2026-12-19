@@ -9,6 +9,7 @@ pub mod ollama;
 pub mod openai_compat;
 pub mod sse;
 pub mod types;
+pub mod wire;
 
 use crate::security::secrets::SecretStore;
 use errors::*;

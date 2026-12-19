@@ -22,6 +22,11 @@ pub struct BridgeConfig {
     #[serde(default)] pub endpoints: Vec<EndpointCfg>,
     /// Cloud providers with a key in the keychain: masked last 4 only.
     #[serde(default)] pub cloud_last4: std::collections::BTreeMap<String, String>,
+    /// M5 agent workspace root (desktop Agent settings).
+    #[serde(default)] pub workspace: Option<String>,
+    /// M5: Agent-Edit (edits in the workspace without a sheet) is a policy relaxation; the ROM
+    /// may pick it only when the desktop config enables it (spec §4.14 CAPS_ACK.edit_mode_allowed).
+    #[serde(default)] pub agent_edit_enabled: bool,
 }
 
 impl BridgeConfig {

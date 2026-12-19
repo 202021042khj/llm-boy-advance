@@ -63,10 +63,10 @@ impl Decoder for AnthropicDecoder {
 }
 
 pub fn build_body(req: &ChatRequest) -> Value {
-    let msgs: Vec<Value> = req.messages.iter().filter(|m| m.role != Role::System).map(|m| {
-        json!({"role": if m.role == Role::Assistant { "assistant" } else { "user" }, "content": [{"type":"text","text": m.joined_text()}]})
-    }).collect();
+    let msgs = super::wire::anthropic_messages(&req.messages);
     let mut b = json!({"model": req.model, "max_tokens": req.max_tokens.unwrap_or(4096), "stream": true, "messages": msgs});
     if let Some(s) = &req.system { b["system"] = json!([{"type":"text","text":s,"cache_control":{"type":"ephemeral"}}]); }
+    if !req.tools.is_empty() { b["tools"] = json!(req.tools.iter().map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.parameters})).collect::<Vec<_>>()); }
+    if !req.stop.is_empty() { b["stop_sequences"] = json!(req.stop); }
     b
 }

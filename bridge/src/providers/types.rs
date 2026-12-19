@@ -68,4 +68,11 @@ pub struct ChatRequest {
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
     pub num_ctx: Option<u32>,
+    /// M5: tool definitions (empty = Chat mode: no `tools` field is sent)
+    pub tools: Vec<ToolDef>,
+    /// M5: stop sequences (text protocol `</tool_call>`)
+    pub stop: Vec<String>,
 }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolDef { pub name: String, pub description: String, pub parameters: serde_json::Value }

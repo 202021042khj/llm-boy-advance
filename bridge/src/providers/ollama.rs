@@ -43,10 +43,10 @@ impl Decoder for OllamaDecoder {
 pub fn build_body(req: &ChatRequest) -> Value {
     let mut msgs = Vec::new();
     if let Some(s) = &req.system { msgs.push(json!({"role":"system","content":s})); }
-    for m in &req.messages {
-        let role = match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant", Role::Tool => "tool" };
-        msgs.push(json!({"role": role, "content": m.joined_text()}));
-    }
-    json!({"model": req.model, "stream": true, "keep_alive": "10m", "messages": msgs,
-        "options": {"num_ctx": req.num_ctx.unwrap_or(8192), "temperature": req.temperature.unwrap_or(0.7), "num_predict": req.max_tokens.unwrap_or(2048)}})
+    msgs.extend(super::wire::openai_messages(&req.messages, true));
+    let mut b = json!({"model": req.model, "stream": true, "keep_alive": "10m", "messages": msgs,
+        "options": {"num_ctx": req.num_ctx.unwrap_or(8192), "temperature": req.temperature.unwrap_or(0.7), "num_predict": req.max_tokens.unwrap_or(2048)}});
+    if !req.tools.is_empty() { b["tools"] = super::wire::openai_tools(&req.tools); }
+    if !req.stop.is_empty() { b["options"]["stop"] = json!(req.stop); }
+    b
 }

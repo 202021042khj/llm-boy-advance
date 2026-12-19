@@ -41,11 +41,13 @@ impl Decoder for GeminiDecoder {
 }
 
 pub fn build_body(req: &ChatRequest) -> Value {
-    let contents: Vec<Value> = req.messages.iter().filter(|m| m.role != Role::System).map(|m| {
-        json!({"role": if m.role == Role::Assistant { "model" } else { "user" }, "parts": [{"text": m.joined_text()}]})
-    }).collect();
+    let contents = super::wire::gemini_contents(&req.messages);
     let mut b = json!({"contents": contents, "generationConfig": {"maxOutputTokens": req.max_tokens.unwrap_or(4096)}});
     if let Some(t) = req.temperature { b["generationConfig"]["temperature"] = json!(t); }
     if let Some(s) = &req.system { b["systemInstruction"] = json!({"parts":[{"text": s}]}); }
+    if !req.tools.is_empty() {
+        b["tools"] = json!([{"functionDeclarations": req.tools.iter().map(|t| json!({"name": t.name, "description": t.description, "parameters": super::wire::gemini_schema(&t.parameters)})).collect::<Vec<_>>()}]);
+    }
+    if !req.stop.is_empty() { b["generationConfig"]["stopSequences"] = json!(req.stop); }
     b
 }

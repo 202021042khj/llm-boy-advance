@@ -2,8 +2,9 @@
 // docs/design/renewal/png/d3_settings.png): a 2x3 control-panel grid of categories on the
 // left, the category's items on the right (cycle values, toggles, actions). Focus moves
 // category → items (A or →), B goes back (items → categories → previous scene).
-// The Agent category's M5 toggles and Risk chips are shape-only and appear only in the test
-// preview (MB_CMD_PREVIEW); normal use shows the real Approvals value there.
+// M5 Agent category: Mode (Chat/Agent/Agent-Edit/Plan) and the approval toggles, sent to the
+// bridge with SETTINGS_SET (key 1 mode, key 2 ask-all). "Ask before run" is locked on and
+// "Outside workspace" locked off (policy relaxations live on the desktop only, spec §4.13).
 #include "app/app.h"
 #include "link/link.h"
 
@@ -37,10 +38,30 @@ static const Cat k_cats[CAT_COUNT] = {
         { T_CYCLE,  V_SOUND, STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,     3, STR_SETTINGS_DESC_SOUND, 0 } } },
 };
 
-// M5 preview (test only): Agent toggles with dummy state, never stored.
-static const char *const k_m5_lab[4] = { "Ask before edit", "Ask before run", "Read without asking", "Outside workspace" };
-static u8 s_m5_val[4] = { 1, 1, 1, 0 };
-static bool s_m5;
+// M5 Agent items: 0 Mode, 1 Ask before edit (off = Agent-Edit), 2 Ask before run (locked on),
+// 3 Read without asking (= Approvals reads auto), 4 Outside workspace (locked off).
+static const char *const k_m5_lab[5] = { "Mode", "Ask before edit", "Ask before run", "Read without asking", "Outside workspace" };
+const char *const g_mode_names[4] = { "Chat", "Agent", "Agent-Edit", "Plan" };
+#define AGENT_ITEMS 5
+
+void app_send_agent_settings(void)
+{
+    if (link_state() != LBA_ST_SESSION) return;
+    u8 a[2] = { 1, g_set.agent_mode < 4 ? g_set.agent_mode : 0 };
+    link_send(LBA_T_SETTINGS_SET, a, 2);
+    u8 b[2] = { 2, g_set.approvals ? 1 : 0 };
+    link_send(LBA_T_SETTINGS_SET, b, 2);
+}
+
+static bool agent_val(int i)
+{
+    switch (i) {
+    case 1: return g_set.agent_mode != 2;
+    case 2: return true;
+    case 3: return g_set.approvals == 0;
+    default: return false;
+    }
+}
 
 // Geometry (window 0,0,240,146 → interior x3 y15 w234 h128).
 #define RX      3
@@ -71,7 +92,7 @@ static u8 *var_ptr(u8 v)
     }
 }
 
-static int cat_items(void) { return (s_m5 && s_cat == CAT_AGENT) ? 4 : k_cats[s_cat].n; }
+static int cat_items(void) { return s_cat == CAT_AGENT ? AGENT_ITEMS : k_cats[s_cat].n; }
 
 static void draw_tile(int i)
 {
@@ -92,9 +113,16 @@ static void draw_item(int i)
     bool focus = s_pane == 1 && i == s_item;
     pk_rect(PX + 3, y - 2, PW - 6, 14, focus ? PK_SKY : PK_FACE);
     int right = PX + PW - 6;
-    if (s_m5 && s_cat == CAT_AGENT) {
-        pk_text(PX + 7, y, k_m5_lab[i], FONT_G7, PK_INK, PW - 40);
-        pk_toggle(PX + PW - 28, y, s_m5_val[i]);
+    if (s_cat == CAT_AGENT) {
+        bool locked = i == 2 || i == 4;
+        pk_text(PX + 7, y, k_m5_lab[i], FONT_G7, locked ? PK_DARK : PK_INK, PW - 40);
+        if (i == 0) {
+            const char *vs = g_mode_names[g_set.agent_mode & 3];
+            int w = text_width(vs, FONT_G7), ax = right - 4;
+            if (focus) arrow(PK_ICON_ARROW_R, ax - 2, y, g_set.agent_mode < 3);
+            pk_text_r(ax - 1, y, vs, FONT_G7, focus ? PK_TITLE : PK_DARK);
+            if (focus) arrow(PK_ICON_ARROW_L, ax - w - 8, y, g_set.agent_mode > 0);
+        } else pk_toggle(PX + PW - 28, y, agent_val(i));
         return;
     }
     const Item *it = &k_cats[s_cat].items[i];
@@ -137,8 +165,8 @@ static void draw_item(int i)
 static void draw_desc(void)
 {
     int y = RY + 100;
+    if (s_cat == CAT_AGENT) return;   // Risk chips + note live there
     pk_rect(PX + 3, y, PW - 6, 20, PK_FACE);
-    if (s_m5 && s_cat == CAT_AGENT) return;
     StrId id = STR_COUNT;
     if (s_pane == 1) id = k_cats[s_cat].items[s_item].desc;
     if (s_cat == CAT_AGENT) id = STR_SETTINGS_DESC_AGENT_M5;
@@ -157,20 +185,20 @@ static void draw_panel(void)
     pk_icon_map(k_cats[s_cat].icon, PX + PW - 14, RY + 8, m);
     pk_rect(PX + 4, RY + 19, PW - 8, 1, PK_BEV);
     for (int i = 0; i < cat_items(); i++) draw_item(i);
-    if (s_m5 && s_cat == CAT_AGENT) {
+    if (s_cat == CAT_AGENT) {
         static const char *const k_note[3] = {
             "\353\206\222\354\235\200 \354\234\204\355\227\230\354\235\200 R \352\270\270\352\262\214 \353\210\214\353\237\254 \355\231\225\354\240\225",
             "High risk: hold R to confirm", "\351\253\230\343\203\252\343\202\271\343\202\257\343\201\257R\351\225\267\346\212\274\343\201\227\343\201\247\347\242\272\345\256\232" };
-        pk_text(PX + 7, RY + 88, "Risk", FONT_G7, PK_DARK, 0);
+        pk_text(PX + 7, RY + 98, "Risk", FONT_G7, PK_DARK, 0);
         static const char *const k_risk[3] = { "LOW", "MID", "HIGH" };
         static const u8 k_col[3] = { PK_GREEN, PK_AMBER, PK_RED };
         for (int i = 0; i < 3; i++) {
             int x = PX + 34 + i * 34;
-            pk_rect(x, RY + 88, 30, 10, k_col[i]);
-            pk_frame(x, RY + 88, 30, 10, PK_INK);
-            pk_text_c(x + 15, RY + 88, k_risk[i], FONT_G7, i == 1 ? PK_INK : PK_WHITE);
+            pk_rect(x, RY + 98, 30, 10, k_col[i]);
+            pk_frame(x, RY + 98, 30, 10, PK_INK);
+            pk_text_c(x + 15, RY + 98, k_risk[i], FONT_G7, i == 1 ? PK_INK : PK_WHITE);
         }
-        pk_text(PX + 7, RY + 104, k_note[g_set.lang < 3 ? g_set.lang : 1], FONT_G7, PK_DARK, PW - 10);
+        pk_text(PX + 7, RY + 108, k_note[g_set.lang < 3 ? g_set.lang : 1], FONT_G7, PK_DARK, PW - 10);
     } else {
         draw_desc();
     }
@@ -199,14 +227,23 @@ void settings_enter(u8 return_scene)
 
 void settings_preview_m5(bool on)
 {
-    s_m5 = on;
-    if (on) { s_cat = CAT_AGENT; s_pane = 1; s_item = 1; }
+    if (on) { s_cat = CAT_AGENT; s_pane = 1; s_item = 2; }
     if (app_scene() == SCENE_SETTINGS) draw_all();
 }
 
 static void change(int d, bool wrap)
 {
-    if (s_m5 && s_cat == CAT_AGENT) { s_m5_val[s_item] ^= 1; draw_item(s_item); return; }
+    if (s_cat == CAT_AGENT) {
+        switch (s_item) {
+        case 0: { int v = g_set.agent_mode + d; if (wrap) v = (v + 4) % 4; if (v < 0 || v > 3) return; g_set.agent_mode = (u8)v; break; }
+        case 1: g_set.agent_mode = g_set.agent_mode == 2 ? 1 : 2; break;            // ask before edit off = Agent-Edit
+        case 3: g_set.approvals = g_set.approvals ? 0 : 1; break;
+        default: return;                                                            // locked rows
+        }
+        app_send_agent_settings();
+        for (int i = 0; i < AGENT_ITEMS; i++) draw_item(i);
+        return;
+    }
     const Item *it = &k_cats[s_cat].items[s_item];
     u8 *pv = var_ptr(it->var);
     int v;
@@ -265,7 +302,7 @@ void settings_update(void)
         draw_desc();
     }
     const Item *it = &k_cats[s_cat].items[s_item];
-    bool m5 = s_m5 && s_cat == CAT_AGENT;
+    bool m5 = s_cat == CAT_AGENT;
     if (!m5 && it->type == T_ACTION && (hit & (KEY_A | KEY_RIGHT))) { app_set_scene(it->arg); return; }
     if (hit & KEY_A) change(+1, true);
     else if (rep & KEY_LEFT) change(-1, false);

@@ -42,7 +42,7 @@ impl HostApp {
         while let Some(ev) = link.poll_event() {
             match ev {
                 LinkEvent::SessionStarted { epoch, resumed, hello, .. } => {
-                    if let Some(e) = &self.engine { e.on_session(&hello); }
+                    if let Some(e) = &self.engine { e.link_lost(); e.on_session(&hello); }
                     self.stats.last_epoch = epoch;
                     self.stats.last_resumed = resumed;
                     if resumed {
@@ -54,7 +54,7 @@ impl HostApp {
                         link.send(T_STATE_SYNC, state_sync(self.last_msg_accepted, if resumed { 0x03 } else { 0 }));
                     }
                 }
-                LinkEvent::LinkLost => self.stats.link_lost += 1,
+                LinkEvent::LinkLost => { self.stats.link_lost += 1; if let Some(e) = &self.engine { e.link_lost(); } }
                 LinkEvent::LinkBack => {}
             }
         }
@@ -94,6 +94,7 @@ impl HostApp {
             }
         }
         if let Some(e) = &self.engine {
+            e.set_tick(link.ticks as u64);
             if link.in_session() { for (ty, pl) in e.poll() { link.send(ty, pl); } }
         }
     }

@@ -56,6 +56,8 @@ fn startup_config() -> serde_json::Value {
 fn report_status(app: tauri::AppHandle, link: State<'_, LinkState>, mut status: serde_json::Value, exit: bool) {
     if let Some(o) = status.as_object_mut() {
         o.insert("link".into(), link.snapshot());
+        // M5: bridge engine counters (approvals sent/accepted/rejected, cards, mode, ...)
+        if let Some(e) = link.engine.as_ref() { o.insert("engine".into(), serde_json::to_value(e.stats()).unwrap_or_default()); }
     }
     println!("LBA_STATUS {status}");
     use std::io::Write;
@@ -65,13 +67,34 @@ fn report_status(app: tauri::AppHandle, link: State<'_, LinkState>, mut status: 
     }
 }
 
+/// Webview saw a synthetic (`!isTrusted`) key/pointer event on a joypad key. Never
+/// approves anything: it only makes Rust re-issue an open approval with a new req_id.
+#[tauri::command]
+fn report_synthetic_input(link: State<'_, LinkState>, source: String) {
+    if let Some(e) = link.engine.as_ref() { e.report_injected_input(&format!("webview:{}", source.chars().take(32).collect::<String>())); }
+}
+
+/// Command names compiled into the app (checked by build.rs; see tests).
+pub const TAURI_COMMANDS: &str = env!("LBA_TAURI_COMMANDS");
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(LinkState::new())
         .invoke_handler(tauri::generate_handler![link_pump, load_rom, startup_config, report_status,
             settings::open_settings, settings::list_providers, settings::rescan, settings::save_endpoint, settings::remove_endpoint,
-            settings::set_key, settings::remove_key, settings::ime_commit, settings::ime_compose, settings::ime_key])
+            settings::set_key, settings::remove_key, settings::ime_commit, settings::ime_compose, settings::ime_key,
+            settings::set_workspace, settings::list_rules, settings::revoke_rule, report_synthetic_input])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn no_approve_commands() {
+        let cmds: Vec<&str> = super::TAURI_COMMANDS.split(',').collect();
+        assert!(cmds.contains(&"link_pump") && cmds.contains(&"report_synthetic_input"));
+        for c in cmds { let l = c.to_ascii_lowercase(); assert!(!["approve", "approval", "allow", "grant", "consent"].iter().any(|f| l.contains(f)), "{c}"); }
+    }
 }

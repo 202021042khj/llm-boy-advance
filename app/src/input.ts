@@ -3,6 +3,11 @@
 // Ignores e.repeat and synthetic (!isTrusted) events; releases everything on blur/hidden.
 // Text mode (PC keys passthrough, IME -> INPUT_COMPOSE/COMMIT, F1 toggle): main.ts setupPcTyping (M4).
 
+import { invoke } from "@tauri-apps/api/core";
+
+/** Synthetic joypad input is ignored and reported: Rust re-issues an open approval (M5, §10.9.4). */
+function reportSynthetic(src: string) { void invoke("report_synthetic_input", { source: src }).catch(() => {}); }
+
 export type Key = "Up" | "Down" | "Left" | "Right" | "A" | "B" | "L" | "R" | "Start" | "Select";
 
 // Default joypad map. Backspace is B's secondary key (OSK ⌫), ShiftRight is SELECT.
@@ -36,7 +41,8 @@ export class Input {
       if (!k) return;
       if (this.textMode && !e.code.startsWith("Arrow")) return;
       e.preventDefault(); // no page scroll on arrows, no form submit on Enter
-      if (!e.isTrusted || e.repeat) return;
+      if (!e.isTrusted) { reportSynthetic("keydown:" + e.code); return; }
+      if (e.repeat) return;
       this.set("kbd", k, true);
     });
     window.addEventListener("keyup", (e) => {
@@ -57,7 +63,7 @@ export class Input {
     root.querySelectorAll<HTMLElement>("[data-key]").forEach((el) => {
       const k = el.dataset.key as Key;
       el.addEventListener("pointerdown", (e) => {
-        if (!e.isTrusted) return;
+        if (!e.isTrusted) { reportSynthetic("pointer"); return; }
         el.setPointerCapture(e.pointerId);
         this.set("ptr", k, true);
       });

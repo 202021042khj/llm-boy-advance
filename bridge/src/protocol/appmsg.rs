@@ -18,10 +18,10 @@ pub fn trunc(s: &str, max: usize) -> &str {
     let mut n = max; while !s.is_char_boundary(n) { n -= 1; } &s[..n]
 }
 
-pub mod role { pub const MODEL: u8 = 0; pub const USER: u8 = 1; pub const SYSTEM: u8 = 2; pub const CODE: u8 = 3; pub const ERROR: u8 = 7; pub const NOTICE: u8 = 9; }
-pub mod kind { pub const USER: u8 = 0; pub const MODEL: u8 = 1; pub const SYSTEM: u8 = 2; pub const ERROR_ANCHOR: u8 = 5; }
+pub mod role { pub const MODEL: u8 = 0; pub const USER: u8 = 1; pub const SYSTEM: u8 = 2; pub const CODE: u8 = 3; pub const CARD_BODY: u8 = 6; pub const ERROR: u8 = 7; pub const THOUGHT: u8 = 8; pub const NOTICE: u8 = 9; }
+pub mod kind { pub const USER: u8 = 0; pub const MODEL: u8 = 1; pub const SYSTEM: u8 = 2; pub const THOUGHT: u8 = 3; pub const CARD_ANCHOR: u8 = 4; pub const ERROR_ANCHOR: u8 = 5; }
 pub mod turn_state { pub const IDLE: u8 = 0; pub const CONNECTING: u8 = 1; pub const THINKING: u8 = 2; pub const STREAMING: u8 = 3; pub const STOPPING: u8 = 7; pub const DONE: u8 = 8; pub const ERROR: u8 = 9; pub const OFFLINE: u8 = 10; }
-pub mod turn_end { pub const COMPLETE: u8 = 0; pub const LENGTH: u8 = 1; pub const STOPPED: u8 = 2; pub const INTERRUPTED: u8 = 3; pub const ERROR: u8 = 4; }
+pub mod turn_end { pub const COMPLETE: u8 = 0; pub const LENGTH: u8 = 1; pub const STOPPED: u8 = 2; pub const INTERRUPTED: u8 = 3; pub const ERROR: u8 = 4; pub const STEP_LIMIT: u8 = 5; pub const LOOP_DETECTED: u8 = 6; }
 pub mod runtime { pub const OLLAMA: u8 = 0; pub const LMSTUDIO: u8 = 1; pub const LLAMACPP: u8 = 2; pub const VLLM: u8 = 3; pub const MLX: u8 = 4; pub const KOBOLD: u8 = 6; pub const OTHER: u8 = 7; pub const ANTHROPIC: u8 = 16; pub const OPENAI: u8 = 17; pub const GEMINI: u8 = 18; }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,3 +77,34 @@ impl Focus { pub fn decode(b: &[u8]) -> Option<Self> { Some(Self { focus: *b.fir
 /// CAPS_UPDATE = HELLO bytes 14..39: text_px u16 at 0, font_id at 11.
 #[derive(Debug, Clone, PartialEq)] pub struct Caps { pub text_px: u16, pub font_id: u8, pub ui_lang: u8 }
 impl Caps { pub fn decode(b: &[u8]) -> Option<Self> { Some(Self { text_px: u16le(b, 0)?, font_id: *b.get(11)?, ui_lang: *b.get(20)? }) } }
+
+// ---------------------------------------------------------------- M5 agent messages
+pub fn block_begin_ref(conv: u16, block: u16, turn: u16, kind: u8, flags: u8, card_or_err: u16) -> Vec<u8> { W::default().u16(conv).u16(block).u16(turn).u8(kind).u8(flags).u16(card_or_err).done() }
+pub fn status_step(turn: u16, state: u8, elapsed_s: u16, step: u8, total: u8, flags: u8, activity: &str) -> Vec<u8> {
+    W::default().u16(turn).u8(state).u16(elapsed_s).u8(step).u8(total).u16(0).u8(0).u8(flags).str8(activity).done()
+}
+/// 0x42 CARD_UPSERT
+pub fn card_upsert(card: u16, block: u16, step: u16, tool: u8, status: u8, risk: u8, flags: u8, elapsed_ds: u16, ref_id: u16, arg: &str, summary: &str) -> Vec<u8> {
+    W::default().u16(card).u16(block).u16(step).u8(tool).u8(status).u8(risk).u8(flags).u16(elapsed_ds).u16(ref_id).u8(0).str8(arg).str8(summary).done()
+}
+/// 0x43 CARD_PREVIEW
+pub fn card_preview(card: u16, idx: u8, total: u8, kind: u8, text: &str) -> Vec<u8> { W::default().u16(card).u8(idx).u8(total).u8(kind).str8(text).done() }
+pub fn plan_reset(plan: u16, n: u8, done: u8, flags: u8, goal: &str) -> Vec<u8> { W::default().u16(plan).u8(n).u8(done).u8(flags).str16(goal).done() }
+pub fn plan_item(plan: u16, idx: u8, state: u8, text: &str) -> Vec<u8> { W::default().u16(plan).u8(idx).u8(state).u8(0).u16(0).u16(0).str8(text).done() }
+/// 0x1B RULE_ITEM (M5 layout): idx, total, rule_id, kind (0 write, 1 run, 2 fetch), label
+pub fn rule_item(idx: u8, total: u8, id: u16, kind: u8, label: &str) -> Vec<u8> { W::default().u8(idx).u8(total).u16(id).u8(kind).str8(label).done() }
+/// 0x61 VIEW_INFO
+pub fn view_info(view: u8, total_rows: u16, add: u16, del: u16, flags: u8, title: &str) -> Vec<u8> { W::default().u8(view).u16(total_rows).u8(0).u8(1).u16(add).u16(del).u8(flags).str8(title).done() }
+/// 0x64 TEXT_ROWS: view, first_row, n, {kind, str8}×n
+pub fn text_rows(view: u8, first: u16, rows: &[(u8, String)]) -> Vec<u8> {
+    let mut w = W::default().u8(view).u16(first).u8(rows.len() as u8);
+    for (k, t) in rows { w = w.u8(*k).str8(t); }
+    w.done()
+}
+#[derive(Debug, Clone, PartialEq)] pub struct AgentControl { pub op: u8, pub arg: u32 }
+impl AgentControl { pub fn decode(b: &[u8]) -> Option<Self> { Some(Self { op: *b.first()?, arg: u32le(b, 1).unwrap_or(0) }) } }
+pub mod agent_op { pub const NEW_CHAT: u8 = 0; pub const UNDO_LAST: u8 = 1; pub const APPROVE_PLAN: u8 = 2; pub const COMPACT: u8 = 3; pub const RETRY: u8 = 4; pub const ASK_WHY: u8 = 5; }
+#[derive(Debug, Clone, PartialEq)] pub struct ViewOpen { pub view: u8, pub kind: u8, pub ref_id: u16 }
+impl ViewOpen { pub fn decode(b: &[u8]) -> Option<Self> { Some(Self { view: *b.first()?, kind: *b.get(1)?, ref_id: u16le(b, 2)? }) } }
+#[derive(Debug, Clone, PartialEq)] pub struct PageReq { pub view: u8, pub row_off: u16, pub rows: u8 }
+impl PageReq { pub fn decode(b: &[u8]) -> Option<Self> { Some(Self { view: *b.first()?, row_off: u16le(b, 1)?, rows: *b.get(3)? }) } }

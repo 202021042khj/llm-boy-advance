@@ -68,12 +68,11 @@ impl Decoder for OpenAiDecoder {
 pub fn build_body(req: &ChatRequest, cloud: bool) -> Value {
     let mut msgs = Vec::new();
     if let Some(s) = &req.system { msgs.push(json!({"role":"system","content":s})); }
-    for m in &req.messages {
-        let role = match m.role { Role::System => "system", Role::User => "user", Role::Assistant => "assistant", Role::Tool => "tool" };
-        msgs.push(json!({"role": role, "content": m.joined_text()}));
-    }
+    msgs.extend(super::wire::openai_messages(&req.messages, false));
     let mut b = json!({"model": req.model, "stream": true, "stream_options": {"include_usage": true}, "messages": msgs});
     if let Some(t) = req.temperature { b["temperature"] = json!(t); }
     if let Some(mt) = req.max_tokens { b[if cloud { "max_completion_tokens" } else { "max_tokens" }] = json!(mt); }
+    if !req.tools.is_empty() { b["tools"] = super::wire::openai_tools(&req.tools); }
+    if !req.stop.is_empty() { b["stop"] = json!(req.stop); }
     b
 }

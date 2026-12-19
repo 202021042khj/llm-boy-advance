@@ -86,6 +86,27 @@
 #define LBA_T_STATUS         0x40u
 #define LBA_T_HEARTBEAT      0x41u
 #define LBA_T_STOP           0x48u
+// M5 agent / approval (spec §8 message table; AGENT_CONTROL moved to 0x4B, see docs/m5)
+#define LBA_T_SETTINGS_SET   0x18u
+#define LBA_T_RULE_LIST_REQ  0x1Au
+#define LBA_T_RULE_ITEM      0x1Bu
+#define LBA_T_RULE_REVOKE    0x1Cu
+#define LBA_T_CONV_NEW       0x2Du
+#define LBA_T_CARD_UPSERT    0x42u
+#define LBA_T_CARD_PREVIEW   0x43u
+#define LBA_T_PLAN_RESET     0x45u
+#define LBA_T_PLAN_ITEM      0x46u
+#define LBA_T_AGENT_CONTROL  0x4Bu
+#define LBA_T_APPROVAL_REQ   0x50u
+#define LBA_T_APPROVAL_PART  0x51u
+#define LBA_T_APPROVAL_DECISION 0x52u
+#define LBA_T_APPROVAL_RESULT 0x53u
+#define LBA_T_APPROVAL_CANCEL 0x54u
+#define LBA_T_APPROVAL_ASK_WHY 0x55u
+#define LBA_T_VIEW_OPEN      0x60u
+#define LBA_T_VIEW_INFO      0x61u
+#define LBA_T_PAGE_REQ       0x62u
+#define LBA_T_TEXT_ROWS      0x64u
 #define LBA_T_ERROR          0x70u
 #define LBA_T_TOAST          0x72u
 

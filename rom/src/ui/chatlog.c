@@ -6,7 +6,8 @@
 #define ENTRY_HDR     4
 #define TURN_GAP      3
 #define SCROLL_MAX    (GFX_LOG_H - UI_BODY_H)     // keep the view inside valid ring rows
-#define ROLE_TOOL     4                           // internal: M5 tool card (READ path), test preview only
+#define ROLE_TOOL     4                           // internal: M5 tool card {card_id u16, tool, status, risk, flags, arg}
+#define ROLE_THOUGHT  5                           // internal: M5 thought block line (collapsed to its first line)
 
 // Pocket OS chat (design pass 2, docs/design/renewal/png/d3_chat.png). Inside the chat window
 // (interior x3..236): user turns are sky bubbles with a blue border, right-aligned (right edge
@@ -49,15 +50,22 @@ static int s_bx;         // user bubble left x
 static int s_bw_hint;    // replay lookahead: widest line of the next user turn (0 = measure)
 static bool s_relayout;  // a later user line is wider than its bubble: relayout after append
 
+static bool s_thoughts_open;   // L in chat: show the first 6 lines of thought blocks
+static bool s_thought_first;   // layout: current entry starts a thought block
+#define CARD_POS_N 16
+static struct { u16 id; u32 y; u32 off; } s_cardpos[CARD_POS_N];   // last laid-out cards (abs y, store offset)
+static u32 s_cur_off;          // store offset of the entry being laid out
+
 static u8 role_cut(u8 role)
 {
+    if (role == ROLE_THOUGHT) return FONT_G7;
     if (role == MB_ROLE_CODE) return g_set.cut == FONT_G7 ? FONT_MONO7 : FONT_MONO9;
     return g_set.cut;
 }
 
 static u8 role_fg(u8 role)
 {
-    return role == MB_ROLE_SYSTEM ? PAL_INK_DIM : PAL_INK;
+    return (role == MB_ROLE_SYSTEM || role == ROLE_THOUGHT) ? PAL_INK_DIM : PAL_INK;
 }
 
 static bool drawing(int mode) { return mode != MODE_MEASURE && s_y >= s_draw_from; }
@@ -223,34 +231,76 @@ static void turn_finish(int mode)
     }
 }
 
-// M5 shape: READ tool card (file icon, bold blue verb, path, green check). Static data only.
+// M5 tool card (spec §4.5): one 13px row, file/pencil/terminal/globe icon, bold verb, the
+// argument (path / command / URL), a dim summary and the status mark on the right.
+static const char *const k_verbs[8] = { "READ", "LIST", "SEARCH", "WRITE", "EDIT", "RUN", "FETCH", "PLAN" };
+static void card_draw(const u8 *s, u32 len, u32 y_abs)
+{
+    if (len < 6) return;
+    u8 tool = s[2] < 8 ? s[2] : 0, st = s[3], risk = s[4];
+    const u8 *arg = s + 6; u32 an = len - 6;
+    // summary follows the arg after a 0x1F separator
+    u32 sum_at = an; for (u32 i = 0; i < an; i++) if (arg[i] == 0x1F) { sum_at = i; break; }
+    int y = (int)(y_abs & 255);
+    g_pk_cv = CANVAS_LOG;
+    canvas_fill_rect(CANVAS_LOG, 0, y, GFX_LOG_W, CARD_ROWS, PAL_PAPER);
+    const int x0 = MODEL_X, w = MODEL_RIGHT - MODEL_X;
+    pk_rect(x0, y, w, CARD_H, PK_FACE);
+    pk_frame(x0, y, w, CARD_H, st == 1 ? PK_AMBER : (risk >= 3 || st == 6) ? PK_RED : PK_INK);
+    u8 icon = tool <= 2 ? PK_ICON_FILE : tool <= 4 ? PK_ICON_PENCIL : tool == 5 ? PK_ICON_TERM : tool == 6 ? PK_ICON_GLOBE : PK_ICON_CHECK;
+    u8 fm[4] = { PK_INK, PK_TITLE, PK_TITLE, PK_TITLE };
+    pk_icon_map(icon, x0 + 3, y + 3, fm);
+    int x = x0 + 13 + pk_text_bold(x0 + 13, y + 2, k_verbs[tool], FONT_G7, (st == 5 || st == 6) ? PK_DARK : PK_TITLE);
+    // status mark (right)
+    int xr = x0 + w - 3;
+    if (st == 3) { u8 cm[4] = { PK_GREEN, PK_GREEN, PK_GREEN, PK_GREEN }; pk_icon_map(PK_ICON_CHECK, xr - 8, y + 3, cm); xr -= 11; }
+    else if (st == 4 || st == 5 || st == 6) { u8 cm[4] = { PK_RED, PK_RED, PK_RED, PK_RED }; pk_icon_map(PK_ICON_CROSS, xr - 8, y + 3, cm); xr -= 11; }
+    else if (st == 1) { xr -= pk_chip(xr - 24, y + 1, "wait", PK_AMBER, PK_INK, PK_FACE) + 2; }
+    else if (st == 2) { xr -= pk_text_r(xr, y + 2, "\342\200\246", FONT_G7, PK_ORANGE) + 2; }
+    else { xr -= pk_text_r(xr, y + 2, "\342\200\223", FONT_G7, PK_DARK) + 2; }
+    // summary (dim, right) then the argument in what is left
+    int sw = 0;
+    if (sum_at + 1 < an) {
+        TextStyle ds = { FONT_G7, PK_DARK, 0, 0 };
+        u32 sn = an - sum_at - 1;
+        int full = 0; { const u8 *q = arg + sum_at + 1, *e = q + sn; while (q < e) full += text_cp_width(utf8_next(&q, e), FONT_G7); }
+        sw = full < 70 ? full : 70;
+        text_draw_n(CANVAS_LOG, xr - sw, y + 2, (const char *)arg + sum_at + 1, sn, &ds, sw);
+        sw += 4;
+    }
+    TextStyle st7 = { FONT_G7, PK_INK, 0, 0 };
+    text_draw_n(CANVAS_LOG, x + 3, y + 2, (const char *)arg, sum_at, &st7, xr - sw - (x + 3));
+    g_pk_cv = CANVAS_FIXED;
+}
+
 static void tool_card(const u8 *s, u32 len, int mode)
 {
     if (s_open) line_close(mode);
     if (s_panel) { s_y += (u32)cap_rows(); s_panel = false; }
-    if (drawing(mode)) {
-        band_clear(s_y, CARD_ROWS);
-        int y = (int)(s_y & 255);
-        g_pk_cv = CANVAS_LOG;
-        pk_rect(MODEL_X, y, CARD_W, CARD_H, PK_FACE);
-        pk_frame(MODEL_X, y, CARD_W, CARD_H, PK_INK);
-        u8 fm[4] = { PK_INK, PK_TITLE, PK_TITLE, PK_TITLE };
-        pk_icon_map(PK_ICON_FILE, MODEL_X + 3, y + 3, fm);
-        int x = MODEL_X + 13 + pk_text_bold(MODEL_X + 13, y + 2, "READ", FONT_G7, PK_TITLE);
-        TextStyle st = { FONT_G7, PK_INK, 0, 0 };
-        text_draw_n(CANVAS_LOG, x + 3, y + 2, (const char *)s, len, &st, MODEL_X + CARD_W - 14 - (x + 3));
-        u8 cm[4] = { PK_GREEN, PK_GREEN, PK_GREEN, PK_GREEN };
-        pk_icon_map(PK_ICON_CHECK, MODEL_X + CARD_W - 11, y + 3, cm);
-        g_pk_cv = CANVAS_FIXED;
+    if (len >= 2 && mode != MODE_MEASURE) {
+        u16 id = (u16)(s[0] | s[1] << 8);
+        int k = 0; for (int i = 0; i < CARD_POS_N; i++) if (s_cardpos[i].id == id) { k = i; goto found; }
+        for (int i = 1; i < CARD_POS_N; i++) s_cardpos[i - 1] = s_cardpos[i];
+        k = CARD_POS_N - 1;
+    found:
+        s_cardpos[k].id = id; s_cardpos[k].y = s_y; s_cardpos[k].off = s_cur_off;
     }
+    if (drawing(mode)) { band_clear(s_y, CARD_ROWS); card_draw(s, len, s_y); }
     s_y += CARD_ROWS;
 }
 
 static void layout(u8 role, u8 flags, const u8 *s, u32 len, int mode)
 {
     const u8 *p = s, *end = s + len;
-    u8 want = role == MB_ROLE_USER ? TK_USER : role == MB_ROLE_SYSTEM ? TK_PLAIN : TK_MODEL;
+    u8 want = role == MB_ROLE_USER ? TK_USER : (role == MB_ROLE_SYSTEM || role == ROLE_THOUGHT) ? TK_PLAIN : TK_MODEL;
+    if (role == ROLE_THOUGHT) {
+        s_thought_first = (flags & MB_APPEND_NEW_TURN) != 0;
+        if (!s_thought_first && !s_thoughts_open) return;      // collapsed: only "thought for Ns"
+        flags |= MB_APPEND_LINE_END;
+        if (s_tk != TK_PLAIN) flags |= MB_APPEND_NEW_TURN;
+    }
     if ((flags & MB_APPEND_NEW_TURN) || s_tk == TK_NONE || (role == ROLE_TOOL && s_tk != TK_MODEL)) {
+        if (role == ROLE_TOOL && s_tk == TK_NONE) want = TK_MODEL;
         turn_finish(mode);
         if (s_any) {
             if (drawing(mode)) band_clear(s_y, TURN_GAP);
@@ -354,6 +404,9 @@ static void store_put(u8 role, u8 flags, const u8 *s, u32 len)
         u32 first = ENTRY_HDR + (s_store[2] | (u32)s_store[3] << 8);
         for (u32 i = first; i < s_store_len; i++) s_store[i - first] = s_store[i];
         s_store_len -= first;
+        for (int k = 0; k < CARD_POS_N; k++) {
+            if (s_cardpos[k].off >= first) s_cardpos[k].off -= first; else s_cardpos[k].id = 0;
+        }
     }
     u8 *e = s_store + s_store_len;
     e[0] = role;
@@ -366,7 +419,7 @@ static void store_put(u8 role, u8 flags, const u8 *s, u32 len)
 
 int chatlog_append(u8 role, u8 flags, const u8 *utf8, u32 len)
 {
-    if (role > MB_ROLE_CODE) return MB_ST_BAD_ARG;
+    if (role > MB_ROLE_CODE && role != ROLE_THOUGHT) return MB_ST_BAD_ARG;
     bool instant = (flags & MB_APPEND_INSTANT) || g_set.speed == 2;
     if (!instant) {
         u32 cps = 0;
@@ -382,15 +435,73 @@ int chatlog_append(u8 role, u8 flags, const u8 *utf8, u32 len)
     return MB_ST_OK;
 }
 
-// M5 shape only (test preview): READ tool card in the current model turn.
-void chatlog_append_tool(const char *path)
+// M5: append or update a tool card (CARD_UPSERT). The store keeps one entry per card; an
+// update rewrites the entry in place and repaints only that 16px band when it is on the ring.
+u32 chatlog_card_pack(u8 *b, u16 id, u8 tool, u8 status, u8 risk, u8 flags, const u8 *arg, u32 an, const u8 *sum, u32 sn)
 {
-    u32 n = 0; while (path[n]) n++;
-    store_put(ROLE_TOOL, 0, (const u8 *)path, n);
-    layout(ROLE_TOOL, 0, (const u8 *)path, n, MODE_DRAW);
+    u32 n = 0;
+    b[n++] = (u8)id; b[n++] = (u8)(id >> 8); b[n++] = tool; b[n++] = status; b[n++] = risk; b[n++] = flags;
+    for (u32 i = 0; i < an && n < 150; i++) b[n++] = arg[i];
+    if (sn) { b[n++] = 0x1F; for (u32 i = 0; i < sn && n < CHATLOG_CARD_MAX; i++) b[n++] = sum[i]; }
+    return n;
+}
+
+void chatlog_card(const u8 *b, u32 n)
+{
+    if (n < 6) return;
+    u16 id = (u16)(b[0] | b[1] << 8);
+    // existing card: rewrite in place when the size matches, else append a fresh entry
+    for (int i = CARD_POS_N - 1; i >= 0; i--) {
+        if (s_cardpos[i].id != id || !id) continue;
+        u32 off = s_cardpos[i].off;
+        if (off + ENTRY_HDR > s_store_len) break;
+        u8 *e = s_store + off;
+        u32 len = e[2] | (u32)e[3] << 8;
+        if (e[0] != ROLE_TOOL || len < 2 || (u16)(e[4] | e[5] << 8) != id) break;
+        if (len == n) {
+            for (u32 k = 0; k < n; k++) e[ENTRY_HDR + k] = b[k];
+        } else {
+            // rebuild: drop the old entry, append the new one (relayout keeps order by time)
+            u32 rec = ENTRY_HDR + len;
+            for (u32 k = off + rec; k < s_store_len; k++) s_store[k - rec] = s_store[k];
+            s_store_len -= rec;
+            for (int j = 0; j < CARD_POS_N; j++) if (s_cardpos[j].off > off) s_cardpos[j].off -= rec;
+            store_put(ROLE_TOOL, 0, b, n);
+            chatlog_relayout();
+            return;
+        }
+        u32 y = s_cardpos[i].y, end = content_end();
+        if (y + GFX_LOG_H > end + CARD_ROWS) card_draw(b, n, y);   // still on the ring
+        return;
+    }
+    store_put(ROLE_TOOL, 0, b, n);
+    s_cur_off = s_store_len - (ENTRY_HDR + n);
+    s_relayout = false;
+    layout(ROLE_TOOL, 0, b, n, MODE_DRAW);
     s_scroll = 0;
     chatlog_apply_scroll();
 }
+
+// Test preview shape kept for MB_CMD_PREVIEW 2.
+void chatlog_append_tool(const char *path)
+{
+    u32 n = 0; while (path[n]) n++;
+    u8 b[CHATLOG_CARD_MAX];
+    chatlog_card(b, chatlog_card_pack(b, 0xFFFF, 0, 3, 0, 0, (const u8 *)path, n, 0, 0));
+}
+
+// M5 thought block line (role THOUGHT). `first` = the "thought for Ns" line.
+void chatlog_thought(bool first, const u8 *s, u32 len)
+{
+    u8 f = first ? (MB_APPEND_NEW_TURN | MB_APPEND_LINE_END) : MB_APPEND_LINE_END;
+    store_put(ROLE_THOUGHT, f, s, len);
+    s_cur_off = s_store_len - (ENTRY_HDR + len);
+    layout(ROLE_THOUGHT, f, s, len, MODE_DRAW);
+    s_scroll = 0;
+    chatlog_apply_scroll();
+}
+
+bool chatlog_toggle_thoughts(void) { s_thoughts_open = !s_thoughts_open; chatlog_relayout(); return s_thoughts_open; }
 
 // Widest line of the user turn that starts at store offset `off` (all its entries).
 static int user_turn_w(u32 off)
@@ -418,6 +529,7 @@ static void replay(int mode)
         bool new_user = e[0] == MB_ROLE_USER && ((e[1] & MB_APPEND_NEW_TURN) || s_tk != TK_USER);
         s_bw_hint = new_user ? user_turn_w(off) : 0;
         if (s_bw_hint == 0 && new_user) s_bw_hint = 1;
+        s_cur_off = off;
         layout(e[0], e[1], e + ENTRY_HDR, len, mode);
         s_bw_hint = 0;
         off += ENTRY_HDR + len;

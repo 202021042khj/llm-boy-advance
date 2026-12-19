@@ -96,3 +96,26 @@ pub const T_HEARTBEAT: u8 = 0x41;
 pub const T_STOP: u8 = 0x48;
 pub const T_ERROR: u8 = 0x70;
 pub const T_TOAST: u8 = 0x72;
+
+// M5 agent / approval / viewer (spec §8.8.1, §8.8.4–8.8.8). AGENT_CONTROL has no number in
+// the §8 table (the §10.3.4 draft used 0x42, which §8 gives to CARD_UPSERT); M5 uses 0x4B.
+pub const T_SETTINGS_SET: u8 = 0x18;
+pub const T_RULE_LIST_REQ: u8 = 0x1A;
+pub const T_RULE_ITEM: u8 = 0x1B;
+pub const T_RULE_REVOKE: u8 = 0x1C;
+pub const T_CONV_NEW: u8 = 0x2D;
+pub const T_CARD_UPSERT: u8 = 0x42;
+pub const T_CARD_PREVIEW: u8 = 0x43;
+pub const T_PLAN_RESET: u8 = 0x45;
+pub const T_PLAN_ITEM: u8 = 0x46;
+pub const T_AGENT_CONTROL: u8 = 0x4B;
+pub const T_APPROVAL_REQ: u8 = 0x50;
+pub const T_APPROVAL_PART: u8 = 0x51;
+pub const T_APPROVAL_DECISION: u8 = 0x52;
+pub const T_APPROVAL_RESULT: u8 = 0x53;
+pub const T_APPROVAL_CANCEL: u8 = 0x54;
+pub const T_APPROVAL_ASK_WHY: u8 = 0x55;
+pub const T_VIEW_OPEN: u8 = 0x60;
+pub const T_VIEW_INFO: u8 = 0x61;
+pub const T_PAGE_REQ: u8 = 0x62;
+pub const T_TEXT_ROWS: u8 = 0x64;

@@ -56,6 +56,21 @@ pub fn config_path() -> std::path::PathBuf {
     base.join("llm-boy-advance").join("config.json")
 }
 
+/// App data folder (config, audit log, sessions): never allowed as or above a workspace.
+pub fn config_dir() -> std::path::PathBuf { config_path().parent().map(|p| p.to_path_buf()).unwrap_or_default() }
+
+/// M5: workspace from $LBA_WORKSPACE or the saved config; mode from $LBA_AGENT_MODE
+/// (chat/agent/agent_edit/plan); text-protocol models from $LBA_TEXT_TOOLS (comma list).
+fn init_agent(e: &lba_bridge::chat::ChatEngine) {
+    let ws = std::env::var("LBA_WORKSPACE").ok().or_else(|| e.config().workspace.clone());
+    if let Some(w) = ws { if let Err(err) = e.set_workspace(Some(std::path::Path::new(&w)), &[config_dir()]) { eprintln!("[agent] workspace {w}: {err}"); } }
+    if let Ok(m) = std::env::var("LBA_AGENT_MODE") {
+        use lba_bridge::policy::Mode;
+        e.set_mode(match m.as_str() { "agent" => Mode::Agent, "agent_edit" => Mode::AgentEdit, "plan" => Mode::Plan, _ => Mode::Chat });
+    }
+    if let Ok(t) = std::env::var("LBA_TEXT_TOOLS") { e.set_text_tools(t.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()); }
+}
+
 impl LinkState {
     pub fn new() -> Self {
         let (backend, engine): (Box<dyn LinkBackend>, _) = match std::env::var("LBA_LINK_BACKEND").as_deref() {
@@ -64,6 +79,7 @@ impl LinkState {
                 let secrets: std::sync::Arc<dyn lba_bridge::security::secrets::SecretStore> =
                     std::sync::Arc::new(lba_bridge::security::secrets::KeyringStore::new());
                 let e = lba_bridge::chat::ChatEngine::new(secrets, Some(config_path()));
+                init_agent(&e);
                 (Box::new(ProtocolBackend::new(Some(e.clone()))), Some(e))
             }
         };

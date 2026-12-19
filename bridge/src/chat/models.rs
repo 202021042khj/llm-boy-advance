@@ -65,7 +65,18 @@ pub async fn scan(cfg: &BridgeConfig, secrets: Arc<dyn SecretStore>) -> Vec<Mode
     let push = |mut e: ModelEntry, out: &mut Vec<ModelEntry>| { e.model_id = out.len() as u32 + 1; out.push(e); };
     // Headless path test only (LBA_MOCK_MODEL=1): a scripted local "model" that streams a fixed
     // ko/en/ja text in small chunks. Never enabled unless the env var is set.
-    if std::env::var_os("LBA_MOCK_MODEL").is_some() {
+    // M5 (LBA_MOCK_AGENT=1): scripted agent model for scripts/test-m5-live.sh --mock:
+    // read_file hello.txt → edit_file (asks for approval) → final text.
+    if std::env::var_os("LBA_MOCK_AGENT").is_some() {
+        use crate::providers::mock::MockProvider;
+        let p = MockProvider::scripted(vec![
+            MockProvider::call("m1", "read_file", serde_json::json!({"path": "hello.txt"})),
+            MockProvider::call("m2", "edit_file", serde_json::json!({"path": "hello.txt", "old_string": "hello", "new_string": "hello from the agent"})),
+            MockProvider::say("Edited hello.txt."),
+        ]);
+        push(ModelEntry { model_id: 0, name: "mock-agent (test)".into(), detail: "scripted tools".into(), endpoint: "mock".into(), addr: String::new(),
+            runtime: 7, flags: F_LOCAL | F_ONLINE, provider: Some(Arc::new(p)), local: true }, &mut out);
+    } else if std::env::var_os("LBA_MOCK_MODEL").is_some() {
         let text = "안녕하세요! 저는 테스트용 모의 모델입니다. Hello from the mock model; this reply streams in small chunks. \
                     こんにちは、これはストリーミングのテストです。".repeat(8);
         push(ModelEntry { model_id: 0, name: "mock-stream (test)".into(), detail: "scripted".into(), endpoint: "mock".into(), addr: String::new(),

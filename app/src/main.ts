@@ -50,7 +50,9 @@ const LBAH_ADDR = 0x0203f400;
 const LBAH_MAGIC = 0x4841424c; // "LBAH"
 const LBAH_FIELDS = ["magic", "version", "frame", "scene", "linkState", "modelsRx", "modelSelected", "turnsSent", "accepts",
   "turnEnds", "lastReason", "stopsSent", "stoppedShown", "blocksRx", "linesRx", "appendsRx", "bytesRx", "statusRx", "lastState",
-  "errorsRx", "focus", "oskLayer", "inputLen", "commitsRx", "composeRx", "histDone", "osk", "reserved"] as const;
+  "errorsRx", "focus", "oskLayer", "inputLen", "commitsRx", "composeRx", "histDone", "osk", "reserved",
+  // M5: tool cards, approval sheet counters, agent mode
+  "cardsRx", "approvalsRx", "apprSent", "apprResults", "apprCancels", "apprRejected", "apprState", "mode"] as const;
 function readChatResult(emu: Emu): Record<string, unknown> | null {
   const base = emu._llmSioEwramPtr();
   if (!base) return null;

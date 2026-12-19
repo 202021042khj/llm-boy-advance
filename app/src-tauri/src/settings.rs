@@ -147,3 +147,27 @@ mod tests {
         for bad in ["get_key", "read_key", "show_key", "reveal", "export_key", "approve"] { assert!(!h.contains(bad), "{bad}"); }
     }
 }
+
+/// Agent workspace folder (desktop Agent settings). Session rules are dropped on change.
+#[tauri::command]
+pub fn set_workspace(window: WebviewWindow, link: State<'_, LinkState>, path: Option<String>) -> Result<String, String> {
+    only(&window, "settings")?;
+    let e = link.engine.as_ref().ok_or("no engine")?;
+    let app_dirs = vec![crate::link::config_dir()];
+    let root = e.set_workspace(path.as_deref().map(std::path::Path::new), &app_dirs)?;
+    let mut cfg = e.config(); cfg.workspace = if root.is_empty() { None } else { Some(root.clone()) }; e.set_config(cfg);
+    Ok(root)
+}
+
+/// Session ALWAYS rules, for the desktop Approvals panel (view + revoke only).
+#[tauri::command]
+pub fn list_rules(window: WebviewWindow, link: State<'_, LinkState>) -> Result<Vec<String>, String> {
+    only(&window, "settings")?;
+    Ok(link.engine.as_ref().ok_or("no engine")?.rules())
+}
+
+#[tauri::command]
+pub fn revoke_rule(window: WebviewWindow, link: State<'_, LinkState>, id: u16) -> Result<bool, String> {
+    only(&window, "settings")?;
+    Ok(link.engine.as_ref().ok_or("no engine")?.revoke_rule(id))
+}

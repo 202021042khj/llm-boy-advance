@@ -19,7 +19,8 @@ typedef struct AppSettings {
     u8 sound;       // 0 off, 1 quiet, 2 all
     u8 hints;       // 0 on, 1 off
     u8 approvals;   // 0 reads auto, 1 ask all
-    u8 pad[3];
+    u8 agent_mode;  // M5: 0 Chat, 1 Agent, 2 Agent-Edit, 3 Plan (SETTINGS_SET key 1)
+    u8 pad[2];
 } AppSettings;
 
 extern AppSettings g_set;
@@ -107,6 +108,12 @@ int  chatlog_append(u8 role, u8 flags, const u8 *utf8, u32 len);   // MbStatus
 void chatlog_relayout(void);
 void chatlog_seed_demo(void);
 void chatlog_append_tool(const char *path);   // M5 shape (test preview): READ tool card
+#define CHATLOG_CARD_MAX 200
+u32  chatlog_card_pack(u8 *b, u16 id, u8 tool, u8 status, u8 risk, u8 flags, const u8 *arg, u32 an, const u8 *sum, u32 sn);
+void chatlog_card(const u8 *packed, u32 n);   // CARD_UPSERT: append, or update in place by card id
+#define CHATLOG_ROLE_THOUGHT 5
+void chatlog_thought(bool first, const u8 *s, u32 len);
+bool chatlog_toggle_thoughts(void);
 void chatlog_scroll(int dy_px);       // + = older
 void chatlog_apply_scroll(void);      // writes g_regs BG0 offsets
 void chatlog_set_view(int y, int h);   // visible body band (WIN0 + scroll); M4 OSK shrinks it
@@ -121,7 +128,9 @@ void chat_net_update(void);      // every frame, all scenes: drains pending log 
 void chat_publish(void);         // result struct for LBA_STATUS (every frame)
 void chat_redraw_title(void);    // window title band: "CHAT · model" + state chip
 void chat_preview_m5(void);      // test only: READ card + APPROVE EDIT box (M5 shapes, dummy data)
-void settings_preview_m5(bool on); // test only: Agent category toggles + Risk chips (M5 shapes)
+void settings_preview_m5(bool on); // test only: opens the Agent category with the item focus
+void app_send_agent_settings(void); // M5: SETTINGS_SET mode + ask_all (on change and per session)
+extern const char *const g_mode_names[4];
 void linktest_on_packet(u8 type, const u8 *p, u16 len);
 void app_send_focus(u8 focus, u8 screen);
 
