@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 const REPLY: &str = "parse()가 루프마다 Vec을 새로 만들어서 느려요. 밖으로 빼면 한 번으로 끝납니다. Hoisting the buffer out of the loop removes one allocation per line. 日本語も大丈夫です。「テスト」。";
 
 fn engine(reply: &str, delay_ms: u64) -> Arc<ChatEngine> {
-    let m = ModelEntry { model_id: 1, name: "mock-1".into(), detail: String::new(), endpoint: "mock".into(), runtime: 7, flags: 1 | 16,
+    let m = ModelEntry { model_id: 1, name: "mock-1".into(), detail: String::new(), endpoint: "mock".into(), addr: String::new(), runtime: 7, flags: 1 | 16,
         provider: Some(Arc::new(MockProvider::text(reply, 3, delay_ms))), local: true };
     let e = ChatEngine::with_models(Arc::new(MemoryStore::default()), vec![m]);
     e
@@ -74,7 +74,7 @@ fn full_turn_streams_wrapped_lines_and_turn_end() {
     let bb: Vec<_> = all.iter().filter(|p| p.0 == T_BLOCK_BEGIN).collect();
     let model_block = u16::from_le_bytes([bb[1].1[2], bb[1].1[3]]);
     let lines = model_lines(&all, model_block);
-    assert_eq!(lines, wrap::display_lines(REPLY, &[], 1, 222), "streamed lines == batch wrap");
+    assert_eq!(lines, wrap::display_lines(REPLY, &[], 1, wrap::breaker::TEXT_PX), "streamed lines == batch wrap");
     let te = all.iter().find(|p| p.0 == T_TURN_END).unwrap();
     assert_eq!(te.1[2], 0, "complete");
     let be = all.iter().rev().find(|p| p.0 == T_BLOCK_END).unwrap();
@@ -141,7 +141,7 @@ fn keys_never_reach_rom_packets() {
     use lba_bridge::security::secrets::SecretStore;
     store.set("provider:openai", secrecy::SecretString::from(key)).unwrap();
     let reply = format!("your key is {key} and AIzaSyA1234567890abcdefghijklmnopqrstuv ok");
-    let m = ModelEntry { model_id: 1, name: "mock-1".into(), detail: String::new(), endpoint: "mock".into(), runtime: 7, flags: 17,
+    let m = ModelEntry { model_id: 1, name: "mock-1".into(), detail: String::new(), endpoint: "mock".into(), addr: String::new(), runtime: 7, flags: 17,
         provider: Some(Arc::new(MockProvider::text(&reply, 2, 1))), local: true };
     let e = ChatEngine::with_models(store, vec![m]);
     select(&e);

@@ -37,6 +37,7 @@ void app_set_cut(u8 cut);
 void app_set_lang(u8 lang);
 void app_set_speed(u8 speed);
 void app_set_title(const u8 *utf8, u32 len);
+void app_hide_until_drawn(void);      // darken until the dirty canvas tiles are committed
 static inline const char *S(StrId id) { return str_get((UiLang)g_set.lang, id); }
 
 // ui/chrome.c - shared STATUS / RULE / HINT drawing on the FIXED canvas
@@ -62,16 +63,38 @@ void ui_input_field(void);
 #define PK_RED      PAL_DEL
 #define PK_DESK     PAL_CODE_DIM    // desktop navy
 #define PK_DEEP     PAL_RESERVED    // desk dither, drop shadow
-enum { PK_ICON_SPARK, PK_ICON_GEAR, PK_ICON_CROSS, PK_ICON_LINK, PK_ICON_USER, PK_ICON_COUNT };
+#define PK_SHADE    PAL_ADD_BG      // Pocket: #D9D1BE (wells, modifier keys, knob lip)
+#define PK_CYAN     PAL_DEL_BG      // Pocket: #8AD5EA (local chip, robot eyes)
+#define PK_PURPLE   PAL_STDERR      // Pocket: #B98DE2 (cloud provider chip)
+#define PK_NONE     0xFF            // "no border" for pk_rbox
+enum { PK_ICON_SPARK, PK_ICON_GEAR, PK_ICON_CROSS, PK_ICON_LINK, PK_ICON_USER,
+       PK_ICON_CHIP, PK_ICON_GLOBE, PK_ICON_PALETTE, PK_ICON_SHIELD, PK_ICON_SPEAKER, PK_ICON_TERM,
+       PK_ICON_PLUG, PK_ICON_FILE, PK_ICON_PENCIL, PK_ICON_CHECK, PK_ICON_ARROW_R, PK_ICON_ARROW_L, PK_ICON_BOT, PK_ICON_COUNT };
 #define PK_ICON_NONE PK_ICON_COUNT
+enum { PK_ICON16_ROBOT, PK_ICON16_PERSON, PK_ICON16_COUNT };
+enum { PK_KEY_NORMAL = 0, PK_KEY_MOD = 1, PK_KEY_SEL = 2, PK_KEY_ON = 3 };
 typedef struct PkRect { s16 x, y, w, h; } PkRect;
+extern CanvasId g_pk_cv;         // pk_* target canvas (FIXED unless a caller switches it)
 void pk_rect(int x, int y, int w, int h, u8 role);
 void pk_frame(int x, int y, int w, int h, u8 role);
 void pk_desk(int x, int y, int w, int h);
 void pk_bevel(int x, int y, int w, int h, bool up);
 void pk_icon(u8 icon, int x, int y, u8 c1, u8 c2);
 void pk_icon_cv(CanvasId cv, u8 icon, int x, int y, u8 c1, u8 c2);
+void pk_icon_map(u8 icon, int x, int y, const u8 map[4]);
+void pk_icon_map_cv(CanvasId cv, u8 icon, int x, int y, const u8 map[4]);
+void pk_icon16(u8 which, int x, int y, const u8 map[5]);
 int  pk_text_bold(int x, int y, const char *s, u8 cut, u8 role);
+int  pk_text(int x, int y, const char *s, u8 cut, u8 role, int max_w);
+int  pk_text_c(int cx, int y, const char *s, u8 cut, u8 role);
+int  pk_text_r(int xr, int y, const char *s, u8 cut, u8 role);
+void pk_rbox(int x, int y, int w, int h, u8 fill, u8 border, int r, u8 bg);
+int  pk_chip(int x, int y, const char *label, u8 fill, u8 ink, u8 bg);
+void pk_toggle(int x, int y, bool on);
+void pk_radio(int x, int y, bool on, u8 bg);
+void pk_keycap(int x, int y, int w, int h, const char *label, u8 style, u8 bg);
+void pk_tab(int x, int y, int w, int h, const char *label, bool on, u8 bg);
+void pk_tile(int x, int y, u8 icon, const char *label, bool on, bool focus);
 void pk_titlebar(int x, int y, int w, const char *title, u8 icon, bool close);
 PkRect pk_window(int x, int y, int w, int h, const char *title, u8 icon);
 void pk_button(int x, int y, int w, const char *label, const char *key, bool primary);
@@ -83,6 +106,7 @@ void chatlog_clear(void);
 int  chatlog_append(u8 role, u8 flags, const u8 *utf8, u32 len);   // MbStatus
 void chatlog_relayout(void);
 void chatlog_seed_demo(void);
+void chatlog_append_tool(const char *path);   // M5 shape (test preview): READ tool card
 void chatlog_scroll(int dy_px);       // + = older
 void chatlog_apply_scroll(void);      // writes g_regs BG0 offsets
 void chatlog_set_view(int y, int h);   // visible body band (WIN0 + scroll); M4 OSK shrinks it
@@ -95,13 +119,18 @@ void models_on_packet(u8 type, const u8 *p, u16 len);
 void chat_on_packet(u8 type, const u8 *p, u16 len);
 void chat_net_update(void);      // every frame, all scenes: drains pending log text, B-hold STOP
 void chat_publish(void);         // result struct for LBA_STATUS (every frame)
+void chat_redraw_title(void);    // window title band: "CHAT · model" + state chip
+void chat_preview_m5(void);      // test only: READ card + APPROVE EDIT box (M5 shapes, dummy data)
+void settings_preview_m5(bool on); // test only: Agent category toggles + Risk chips (M5 shapes)
 void linktest_on_packet(u8 type, const u8 *p, u16 len);
 void app_send_focus(u8 focus, u8 screen);
 
 // ui/osk.c - on-screen keyboard (4 layers), draws on the FIXED canvas at OSK_Y..159
-#define OSK_Y        89
+#define OSK_Y        75         // design pass 2: keys 12 px, pitch 13 (user choice), panel 75..144
 enum { OSK_EN = 0, OSK_KO = 1, OSK_KANA = 2, OSK_NUM = 3, OSK_LAYERS = 4 };
-typedef struct OskKey { u32 cp; u8 kind; } OskKey;   // kind: 0 char, 1 dakuten, 2 handakuten, 3 small
+enum { OSK_K_CHAR = 0, OSK_K_DAKU = 1, OSK_K_HANDA = 2, OSK_K_SMALL = 3, OSK_K_BS = 4, OSK_K_SPACE = 5,
+       OSK_K_SEND = 6, OSK_K_LAYER = 7, OSK_K_REPLACE = 8 };
+typedef struct OskKey { u32 cp; u8 kind; } OskKey;   // kind: OSK_K_* (1..3 = kana_modify kinds)
 void osk_open(void);
 void osk_draw(void);
 bool osk_update(OskKey *out);    // D-pad + A; returns true when a key was pressed

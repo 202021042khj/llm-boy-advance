@@ -7,7 +7,7 @@ use lba_bridge::security::secrets::MemoryStore;
 use std::sync::Arc;
 fn main() {
     let reply = "안녕하세요! 저는 테스트용 모의 모델입니다. Hello from the mock model; this reply streams in small chunks. こんにちは、これはストリーミングのテストです。".repeat(3);
-    let m = ModelEntry { model_id: 1, name: "mock".into(), detail: String::new(), endpoint: "mock".into(), runtime: 7, flags: 17,
+    let m = ModelEntry { model_id: 1, name: "mock".into(), detail: String::new(), endpoint: "mock".into(), addr: String::new(), runtime: 7, flags: 17,
         provider: Some(Arc::new(MockProvider::text(&reply, 6, 2))), local: true };
     let e = ChatEngine::with_models(Arc::new(MemoryStore::default()), vec![m]);
     e.on_packet(T_MODEL_LIST_REQ, &[0, 0, 16]);

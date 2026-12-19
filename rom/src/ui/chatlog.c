@@ -4,11 +4,31 @@
 
 #define STORE_BYTES   16384
 #define ENTRY_HDR     4
-#define TURN_GAP      4
-#define TEXT_RIGHT    (UI_TEXT_X + UI_TEXT_W)     // 232
+#define TURN_GAP      3
 #define SCROLL_MAX    (GFX_LOG_H - UI_BODY_H)     // keep the view inside valid ring rows
+#define ROLE_TOOL     4                           // internal: M5 tool card (READ path), test preview only
+
+// Pocket OS chat (design pass 2, docs/design/renewal/png/d3_chat.png). Inside the chat window
+// (interior x3..236): user turns are sky bubbles with a blue border, right-aligned (right edge
+// x211) next to a 16x16 person avatar at x216; model turns are face panels with a bevel border
+// (x24..235) next to a 16x16 robot avatar at x5; system turns are plain dim lines at x8.
+#define AV_H          16
+#define USER_AV_X     216
+#define USER_RIGHT    212                         // bubble spans [bx, USER_RIGHT)
+#define USER_TEXT_W   198             // = HELLO text_px (session.c)
+#define MODEL_AV_X    5
+#define MODEL_X       24
+#define MODEL_RIGHT   236                         // panel spans [MODEL_X, MODEL_RIGHT)
+#define MODEL_TEXT_X  29
+#define MODEL_TEXT_R  (MODEL_TEXT_X + 198)
+#define PLAIN_X       8
+#define PLAIN_R       232
+#define CARD_W        120
+#define CARD_H        13
+#define CARD_ROWS     16
 
 enum { MODE_MEASURE = 0, MODE_DRAW = 1, MODE_QUEUE = 2 };
+enum { TK_NONE = 0, TK_USER = 1, TK_MODEL = 2, TK_PLAIN = 3 };
 
 EWRAM_BSS static u8 s_store[STORE_BYTES];
 static u32 s_store_len;
@@ -21,6 +41,13 @@ static bool s_any;       // log has content
 static u32 s_draw_from;  // lines above this abs y are not drawn (relayout)
 static int s_scroll;     // px scrolled up from the bottom (0 = follow)
 static int s_vy = UI_BODY_Y, s_vh = UI_BODY_H;   // visible band
+// current turn
+static u8  s_tk;         // TK_*
+static u32 s_ttop;       // abs y of the turn top (avatar row)
+static bool s_panel;     // bubble/panel open: top border drawn, bottom cap pending
+static int s_bx;         // user bubble left x
+static int s_bw_hint;    // replay lookahead: widest line of the next user turn (0 = measure)
+static bool s_relayout;  // a later user line is wider than its bubble: relayout after append
 
 static u8 role_cut(u8 role)
 {
@@ -30,39 +57,114 @@ static u8 role_cut(u8 role)
 
 static u8 role_fg(u8 role)
 {
-    switch (role) {
-    case MB_ROLE_USER:   return PAL_INK_HI;
-    case MB_ROLE_SYSTEM: return PAL_INK_DIM;
-    default:             return PAL_INK;
-    }
+    return role == MB_ROLE_SYSTEM ? PAL_INK_DIM : PAL_INK;
 }
 
-static u32 content_end(void) { return s_y + (s_open ? s_line_h : 0); }
+static bool drawing(int mode) { return mode != MODE_MEASURE && s_y >= s_draw_from; }
+static int top_rows(void) { return s_tk == TK_USER ? 2 : 2; }
+static int cap_rows(void) { return s_tk == TK_USER ? 1 : 2; }
+static int text_x0(void) { return s_tk == TK_USER ? s_bx + 5 : s_tk == TK_MODEL ? MODEL_TEXT_X : PLAIN_X; }
+static int text_right(void) { return s_tk == TK_USER ? s_bx + 5 + USER_TEXT_W : s_tk == TK_MODEL ? MODEL_TEXT_R : PLAIN_R; }
 
-static void line_open(u8 role, bool turn_first, int mode)
+static u32 content_end(void)
+{
+    u32 e = s_y + (s_open ? s_line_h : 0) + (s_panel ? (u32)cap_rows() : 0);
+    if ((s_tk == TK_USER || s_tk == TK_MODEL) && e < s_ttop + AV_H) e = s_ttop + AV_H;
+    return e;
+}
+
+static void draw_avatar(void)
+{
+    g_pk_cv = CANVAS_LOG;
+    int y = (int)(s_ttop & 255);
+    if (s_tk == TK_USER) {
+        u8 m[5] = { PK_INK, PK_AMBER, PK_INK, PK_ORANGE, PK_TITLE };
+        pk_icon16(PK_ICON16_PERSON, USER_AV_X, y, m);
+    } else {
+        u8 m[5] = { PK_INK, PK_FACE, g_set.theme == THEME_POCKET ? PK_CYAN : PK_SKY, PK_INK, PK_ORANGE };
+        pk_icon16(PK_ICON16_ROBOT, MODEL_AV_X, y, m);
+    }
+    g_pk_cv = CANVAS_FIXED;
+}
+
+// Clear rows [y, y+h) of the ring; repaint the turn avatar if the band crosses it.
+static void band_clear(u32 y, int h)
+{
+    if (h <= 0) return;
+    canvas_fill_rect(CANVAS_LOG, 0, (int)(y & 255), GFX_LOG_W, h, PAL_PAPER);
+    if ((s_tk == TK_USER || s_tk == TK_MODEL) && y < s_ttop + AV_H && y + (u32)h > s_ttop) draw_avatar();
+}
+
+static void bubble_span(int *x0, int *x1, u8 *fill, u8 *edge)
+{
+    if (s_tk == TK_USER) { *x0 = s_bx; *x1 = USER_RIGHT; *fill = PK_SKY; *edge = PK_TITLE; }
+    else { *x0 = MODEL_X; *x1 = MODEL_RIGHT; *fill = PK_FACE; *edge = PK_BEV; }
+}
+
+// One row band of bubble interior: fill + side borders.
+static void bubble_rows(u32 y, int h, bool code)
+{
+    int x0, x1; u8 fill, edge;
+    bubble_span(&x0, &x1, &fill, &edge);
+    int yy = (int)(y & 255);
+    canvas_fill_rect(CANVAS_LOG, x0 + 1, yy, x1 - x0 - 2, h, fill);
+    canvas_fill_rect(CANVAS_LOG, x0, yy, 1, h, edge);
+    canvas_fill_rect(CANVAS_LOG, x1 - 1, yy, 1, h, edge);
+    if (code) canvas_fill_rect(CANVAS_LOG, x0 + 2, yy, x1 - x0 - 4, h, PK_WHITE);
+}
+
+static void panel_open(int mode)
+{
+    int t = top_rows();
+    if (drawing(mode)) {
+        band_clear(s_y, t);
+        int x0, x1; u8 fill, edge;
+        bubble_span(&x0, &x1, &fill, &edge);
+        u32 by = s_tk == TK_USER ? s_y + 1 : s_y;          // user bubble sits 1px below the avatar top
+        canvas_fill_rect(CANVAS_LOG, x0, (int)(by & 255), x1 - x0, 1, edge);
+        if (s_tk == TK_USER) {                              // knocked-out top corners
+            canvas_fill_rect(CANVAS_LOG, x0, (int)(by & 255), 1, 1, PAL_PAPER);
+            canvas_fill_rect(CANVAS_LOG, x1 - 1, (int)(by & 255), 1, 1, PAL_PAPER);
+        } else {
+            bubble_rows(s_y + 1, 1, false);
+        }
+    }
+    s_y += (u32)t;
+    s_panel = true;
+}
+
+// Bottom cap below the last line (not counted in s_y; the next line paints over it).
+static void panel_cap(int mode)
+{
+    if (!s_panel || !drawing(mode)) return;
+    int c = cap_rows();
+    band_clear(s_y, c);
+    if (c > 1) bubble_rows(s_y, c - 1, false);
+    int x0, x1; u8 fill, edge;
+    bubble_span(&x0, &x1, &fill, &edge);
+    canvas_fill_rect(CANVAS_LOG, x0, (int)((s_y + (u32)c - 1) & 255), x1 - x0, 1, edge);
+}
+
+static void line_open(u8 role, int mode)
 {
     u8 cut = role_cut(role);
     s_line_h = font_cut(cut)->line_px;
     s_open = true;
-    s_x = UI_TEXT_X;
-    if (mode == MODE_MEASURE || s_y < s_draw_from) return;
-    canvas_fill_rect(CANVAS_LOG, 0, (int)(s_y & 255), GFX_LOG_W, s_line_h, PAL_PAPER);
-    if (role == MB_ROLE_CODE)
-        canvas_fill_rect(CANVAS_LOG, UI_TEXT_X - 2, (int)(s_y & 255), UI_TEXT_W + 4, s_line_h, PAL_PAPER2);
-    if (role == MB_ROLE_USER)   // Pocket OS: user turns sit in a sky "bubble" band
-        canvas_fill_rect(CANVAS_LOG, UI_TEXT_X - 2, (int)(s_y & 255), UI_TEXT_W + 4, s_line_h, PK_SKY);
-    if (turn_first && (role == MB_ROLE_USER || role == MB_ROLE_MODEL)) {
-        int ay = (int)(s_y & 255) + ((s_line_h - 8) >> 1);
-        if (role == MB_ROLE_USER) pk_icon_cv(CANVAS_LOG, PK_ICON_USER, 1, ay, PK_INK, PK_FACE);
-        else pk_icon_cv(CANVAS_LOG, PK_ICON_SPARK, 1, ay, PK_TITLE, PK_TITLE);
+    s_x = text_x0();
+    if (!drawing(mode)) return;
+    band_clear(s_y, s_line_h);
+    if (s_panel) {
+        bubble_rows(s_y, s_line_h, role == MB_ROLE_CODE);
+        s_y += s_line_h; panel_cap(mode); s_y -= s_line_h;   // provisional cap while streaming
     }
 }
 
-static void line_close(void)
+static void line_close(int mode)
 {
     if (!s_open) return;
     s_y += s_line_h;
     s_open = false;
+    panel_cap(mode);
 }
 
 static void emit(u32 cp, u8 role, int mode)
@@ -70,7 +172,7 @@ static void emit(u32 cp, u8 role, int mode)
     u8 cut = role_cut(role);
     int w = text_cp_width(cp, cut);
     if (w == 0) return;
-    if (mode != MODE_MEASURE && s_y >= s_draw_from) {
+    if (drawing(mode)) {
         TextStyle st = { cut, role_fg(role), 0, 0 };
         int y = (int)(s_y & 255);
         if (mode == MODE_DRAW) {
@@ -92,40 +194,101 @@ static void emit(u32 cp, u8 role, int mode)
     s_x += w;
 }
 
+// Widest wrapped line of `s` at the user bubble text width.
+static int measure_w(u8 role, const u8 *s, u32 len)
+{
+    u8 cut = role_cut(role);
+    const u8 *p = s, *end = s + len;
+    int best = 0;
+    while (p < end) {
+        const u8 *le, *nx;
+        text_fit_line(p, end, cut, USER_TEXT_W, false, &le, &nx);
+        int w = 0;
+        const u8 *q = p;
+        while (q < le) w += text_cp_width(utf8_next(&q, le), cut);
+        if (w > best) best = w;
+        if (nx == p) break;
+        p = nx;
+    }
+    return best;
+}
+
+static void turn_finish(int mode)
+{
+    if (s_open) line_close(mode);
+    if (s_panel) { s_y += (u32)cap_rows(); s_panel = false; }
+    if ((s_tk == TK_USER || s_tk == TK_MODEL) && s_y < s_ttop + AV_H) {
+        if (drawing(mode)) band_clear(s_y, (int)(s_ttop + AV_H - s_y));
+        s_y = s_ttop + AV_H;
+    }
+}
+
+// M5 shape: READ tool card (file icon, bold blue verb, path, green check). Static data only.
+static void tool_card(const u8 *s, u32 len, int mode)
+{
+    if (s_open) line_close(mode);
+    if (s_panel) { s_y += (u32)cap_rows(); s_panel = false; }
+    if (drawing(mode)) {
+        band_clear(s_y, CARD_ROWS);
+        int y = (int)(s_y & 255);
+        g_pk_cv = CANVAS_LOG;
+        pk_rect(MODEL_X, y, CARD_W, CARD_H, PK_FACE);
+        pk_frame(MODEL_X, y, CARD_W, CARD_H, PK_INK);
+        u8 fm[4] = { PK_INK, PK_TITLE, PK_TITLE, PK_TITLE };
+        pk_icon_map(PK_ICON_FILE, MODEL_X + 3, y + 3, fm);
+        int x = MODEL_X + 13 + pk_text_bold(MODEL_X + 13, y + 2, "READ", FONT_G7, PK_TITLE);
+        TextStyle st = { FONT_G7, PK_INK, 0, 0 };
+        text_draw_n(CANVAS_LOG, x + 3, y + 2, (const char *)s, len, &st, MODEL_X + CARD_W - 14 - (x + 3));
+        u8 cm[4] = { PK_GREEN, PK_GREEN, PK_GREEN, PK_GREEN };
+        pk_icon_map(PK_ICON_CHECK, MODEL_X + CARD_W - 11, y + 3, cm);
+        g_pk_cv = CANVAS_FIXED;
+    }
+    s_y += CARD_ROWS;
+}
+
 static void layout(u8 role, u8 flags, const u8 *s, u32 len, int mode)
 {
     const u8 *p = s, *end = s + len;
-    bool turn_first = false;
-    if (flags & MB_APPEND_NEW_TURN) {
-        line_close();
+    u8 want = role == MB_ROLE_USER ? TK_USER : role == MB_ROLE_SYSTEM ? TK_PLAIN : TK_MODEL;
+    if ((flags & MB_APPEND_NEW_TURN) || s_tk == TK_NONE || (role == ROLE_TOOL && s_tk != TK_MODEL)) {
+        turn_finish(mode);
         if (s_any) {
-            if (mode != MODE_MEASURE && s_y >= s_draw_from)
-                canvas_fill_rect(CANVAS_LOG, 0, (int)(s_y & 255), GFX_LOG_W, TURN_GAP, PAL_PAPER);
+            if (drawing(mode)) band_clear(s_y, TURN_GAP);
             s_y += TURN_GAP;
         }
-        turn_first = true;
+        s_tk = want;
+        s_ttop = s_y;
+        s_panel = false;
+        if (s_tk == TK_USER) {
+            int w = s_bw_hint ? s_bw_hint : measure_w(role, s, len);
+            s_bx = USER_RIGHT - (w + 10);
+        }
+    } else if (s_tk == TK_USER && role == MB_ROLE_USER && !s_bw_hint && mode != MODE_MEASURE) {
+        if (USER_RIGHT - (measure_w(role, s, len) + 10) < s_bx) s_relayout = true;
     }
     if (len) s_any = true;
+    if (role == ROLE_TOOL) { tool_card(s, len, mode); return; }
+    if ((s_tk == TK_USER || s_tk == TK_MODEL) && !s_panel && len) panel_open(mode);
     u8 cut = role_cut(role);
     while (p < end) {
-        if (!s_open) { line_open(role, turn_first, mode); turn_first = false; }
+        if (!s_open) line_open(role, mode);
         if (role == MB_ROLE_CODE) {
             // Code: no wrap, clip at the text column (pan later).
             while (p < end) {
                 u32 cp = utf8_next(&p, end);
-                if (cp == '\n') { line_close(); break; }
-                if (s_x + text_cp_width(cp, cut) <= TEXT_RIGHT) emit(cp, role, mode);
+                if (cp == '\n') { line_close(mode); break; }
+                if (s_x + text_cp_width(cp, cut) <= text_right()) emit(cp, role, mode);
             }
             continue;
         }
         const u8 *le, *nx;
-        bool hard = text_fit_line(p, end, cut, TEXT_RIGHT - s_x, s_x > UI_TEXT_X, &le, &nx);
+        bool hard = text_fit_line(p, end, cut, text_right() - s_x, s_x > text_x0(), &le, &nx);
         const u8 *q = p;
         while (q < le) emit(utf8_next(&q, le), role, mode);
-        if (hard || le != end) line_close();
+        if (hard || le != end) line_close(mode);
         p = nx;
     }
-    if (flags & MB_APPEND_LINE_END) line_close();
+    if (flags & MB_APPEND_LINE_END) line_close(mode);
 }
 
 static void layout_reset(void)
@@ -136,6 +299,11 @@ static void layout_reset(void)
     s_line_h = 0;
     s_any = false;
     s_draw_from = 0;
+    s_tk = TK_NONE;
+    s_ttop = 0;
+    s_panel = false;
+    s_bx = MODEL_X;
+    s_bw_hint = 0;
 }
 
 void chatlog_apply_scroll(void)
@@ -206,10 +374,39 @@ int chatlog_append(u8 role, u8 flags, const u8 *utf8, u32 len)
         if (textq_pending() + cps > TEXTQ_CAP) return MB_ST_FULL;
     }
     store_put(role, flags & (MB_APPEND_LINE_END | MB_APPEND_NEW_TURN), utf8, len);
+    s_relayout = false;
     layout(role, flags, utf8, len, instant ? MODE_DRAW : MODE_QUEUE);
+    if (s_relayout) { s_relayout = false; chatlog_relayout(); }
     s_scroll = 0;     // appending follows the bottom
     chatlog_apply_scroll();
     return MB_ST_OK;
+}
+
+// M5 shape only (test preview): READ tool card in the current model turn.
+void chatlog_append_tool(const char *path)
+{
+    u32 n = 0; while (path[n]) n++;
+    store_put(ROLE_TOOL, 0, (const u8 *)path, n);
+    layout(ROLE_TOOL, 0, (const u8 *)path, n, MODE_DRAW);
+    s_scroll = 0;
+    chatlog_apply_scroll();
+}
+
+// Widest line of the user turn that starts at store offset `off` (all its entries).
+static int user_turn_w(u32 off)
+{
+    int best = 0;
+    bool first = true;
+    while (off + ENTRY_HDR <= s_store_len) {
+        const u8 *e = s_store + off;
+        u32 len = e[2] | (u32)e[3] << 8;
+        if (e[0] != MB_ROLE_USER || (!first && (e[1] & MB_APPEND_NEW_TURN))) break;
+        int w = measure_w(e[0], e + ENTRY_HDR, len);
+        if (w > best) best = w;
+        first = false;
+        off += ENTRY_HDR + len;
+    }
+    return best;
 }
 
 static void replay(int mode)
@@ -218,7 +415,11 @@ static void replay(int mode)
     while (off + ENTRY_HDR <= s_store_len) {
         const u8 *e = s_store + off;
         u32 len = e[2] | (u32)e[3] << 8;
+        bool new_user = e[0] == MB_ROLE_USER && ((e[1] & MB_APPEND_NEW_TURN) || s_tk != TK_USER);
+        s_bw_hint = new_user ? user_turn_w(off) : 0;
+        if (s_bw_hint == 0 && new_user) s_bw_hint = 1;
         layout(e[0], e[1], e + ENTRY_HDR, len, mode);
+        s_bw_hint = 0;
         off += ENTRY_HDR + len;
     }
 }

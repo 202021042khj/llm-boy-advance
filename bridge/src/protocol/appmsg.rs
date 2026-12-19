@@ -25,11 +25,13 @@ pub mod turn_end { pub const COMPLETE: u8 = 0; pub const LENGTH: u8 = 1; pub con
 pub mod runtime { pub const OLLAMA: u8 = 0; pub const LMSTUDIO: u8 = 1; pub const LLAMACPP: u8 = 2; pub const VLLM: u8 = 3; pub const MLX: u8 = 4; pub const KOBOLD: u8 = 6; pub const OTHER: u8 = 7; pub const ANTHROPIC: u8 = 16; pub const OPENAI: u8 = 17; pub const GEMINI: u8 = 18; }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ModelItem { pub idx: u16, pub total: u16, pub list_gen: u16, pub model_id: u32, pub flags: u8, pub runtime: u8, pub ctx_k: u16, pub name: String, pub detail: String, pub endpoint: String }
+pub struct ModelItem { pub idx: u16, pub total: u16, pub list_gen: u16, pub model_id: u32, pub flags: u8, pub runtime: u8, pub ctx_k: u16, pub name: String, pub detail: String, pub endpoint: String,
+    /// Provider address ("127.0.0.1:8000"), trailing optional str8 (ROM design pass 2). Empty for cloud.
+    pub addr: String }
 impl ModelItem {
     pub fn encode(&self) -> Vec<u8> {
         W::default().u16(self.idx).u16(self.total).u16(self.list_gen).u32(self.model_id).u8(self.flags).u8(self.runtime).u16(self.ctx_k)
-            .str8(&self.name).str8(&self.detail).str8(&self.endpoint).done()
+            .str8(&self.name).str8(&self.detail).str8(&self.endpoint).str8(&self.addr).done()
     }
 }
 pub fn model_list_end(total: u16, list_gen: u16, scanning: bool) -> Vec<u8> { W::default().u16(total).u16(list_gen).u8(scanning as u8).done() }

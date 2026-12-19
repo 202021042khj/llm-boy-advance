@@ -49,6 +49,7 @@ typedef enum MbCmd {
     MB_CMD_SET_SPEED   = 11,  // arg0 = typing speed (0 natural, 1 fast, 2 instant)
     MB_CMD_TEXT_PAGE   = 12,
     MB_CMD_LINK_PACKET = 13,  // M4: payload delivered as an incoming app packet, arg0 = LBA type (no link needed)  // SCENE_TEXT_PAGE only: payload drawn on BODY, arg0 = FontCutId, arg1 = PalRole fg
+    MB_CMD_PREVIEW     = 14,  // design pass 2: M5 shapes with dummy data. arg0 0 off, 1 Settings Agent toggles/Risk, 2 chat READ card + APPROVE EDIT
     MB_CMD_COUNT
 } MbCmd;
 

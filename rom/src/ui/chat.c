@@ -8,9 +8,16 @@
 
 #define IN_MAX        LINK_OQ_TEXT_MAX
 #define STOP_HOLD_F   30
-#define OSK_VIEW_Y    UI_BODY_Y
-#define OSK_VIEW_H    64
-#define OSK_INPUT_Y   (OSK_VIEW_Y + OSK_VIEW_H)
+// Pocket OS chat window (design pass 2): window 0,0,240,146, interior x3..236 y15..142.
+#define VIEW_Y        16
+#define CHAT_VIEW_H   108            // log band 16..123, input field 126..141
+#define CHAT_INPUT_Y  126
+#define OSK_VIEW_H    35             // ~2 bubbles above the input while the OSK is open
+#define OSK_INPUT_Y   52
+#define IN_X          5
+#define IN_W          230
+#define IN_H          16
+#define LOWER_Y       51             // first row repainted when the OSK opens/closes
 #define PQ_BYTES      6144
 #define CHAT_RESULT_ADDR 0x0203F400u
 #define CHAT_MAGIC       0x4841424Cu   // "LBAH"
@@ -39,6 +46,7 @@ EWRAM_BSS static u8 s_pq[PQ_BYTES];
 static u32 s_pq_len;
 static u8  s_hist_sent, s_focus_last = 0xFF, s_layer_last = 0xFF;
 static u32 s_last_session;
+static u8  s_m5;                 // test preview: APPROVE EDIT box shown (M5 shape, dummy data)
 
 typedef struct ChatResult {
     u32 magic, version, frame, scene, link_state, models_rx, model_selected, turns_sent, accepts,
@@ -102,86 +110,134 @@ static void delete_last(u8 *buf, u16 *len)
     *len = (u16)n;
 }
 
-static int input_y(void) { return s_osk ? OSK_INPUT_Y : UI_INPUT_Y; }
+static int input_y(void) { return s_osk ? OSK_INPUT_Y : CHAT_INPUT_Y; }
 
+static int cp_count(const u8 *p, u32 n) { int c = 0; for (u32 i = 0; i < n; i++) if ((p[i] & 0xC0) != 0x80) c++; return c; }
+
+// Input field (d3_osk.png): white box, ink outline, shade inner top line, pencil icon, text,
+// preedit as an amber block with an orange underline, blue caret, "n/max" counter.
 static void draw_input(void)
 {
-    if (!s_active) return;
+    if (!s_active || s_m5) return;
     int y = input_y();
-    pk_rect(0, y, 240, UI_INPUT_H, PK_FACE);
-    pk_bevel(UI_TEXT_X - 2, y, 240 - UI_TEXT_X, UI_INPUT_H, false);
-    pk_rect(UI_TEXT_X - 1, y + 1, 240 - UI_TEXT_X - 2, UI_INPUT_H - 2, PK_WHITE);
-    static const TextStyle gut = { FONT_G9, PAL_ACCENT, 0, 0 };
-    text_draw(CANVAS_FIXED, 2, y, "\342\200\272", &gut, 0);
-    TextStyle ink = { FONT_G9, PK_INK, 0, 0 }, pre = { FONT_G9, PK_ORANGE, 0, 0 };
+    pk_rect(IN_X, y, IN_W, IN_H, PK_WHITE);
+    pk_frame(IN_X, y, IN_W, IN_H, PK_INK);
+    pk_rect(IN_X + 1, y + 1, IN_W - 2, 1, PK_SHADE);
+    u8 pm[4] = { PK_INK, PK_AMBER, PK_ORANGE, PK_ORANGE };
+    pk_icon_map(PK_ICON_PENCIL, IN_X + 4, y + 4, pm);
     // composing text: hangul syllable, kana preedit or PC IME preedit
     u8 pb[72]; u32 pn = 0;
     u32 hp = hangul_preedit(&s_hs);
     if (hp) pn = (u32)utf8_put(pb, hp);
     for (u32 i = 0; i < s_kana_len && pn < sizeof pb; i++) pb[pn++] = s_kana[i];
     for (u32 i = 0; i < s_pc_len && pn < sizeof pb; i++) pb[pn++] = s_pc_pre[i];
+    char cnt[12]; { int c = cp_count(s_in, s_in_len) + cp_count(pb, pn), m = IN_MAX, k = 0; char d[8]; int j = 0;
+        do { d[j++] = (char)('0' + c % 10); c /= 10; } while (c); while (j) cnt[k++] = d[--j];
+        cnt[k++] = '/'; do { d[j++] = (char)('0' + m % 10); m /= 10; } while (m); while (j) cnt[k++] = d[--j]; cnt[k] = 0; }
+    int cw = pk_text_r(IN_X + IN_W - 4, y + 4, cnt, FONT_G7, PK_BEV);
+    const int tx0 = IN_X + 15, avail = IN_W - 15 - cw - 10;
+    TextStyle ink = { FONT_G9, PK_INK, 0, 0 };
     if (!s_in_len && !pn) {
-        if (!s_osk) { TextStyle ph = { FONT_G9, PK_DARK, 0, 0 }; text_draw(CANVAS_FIXED, UI_TEXT_X, y, S(STR_CHAT_PLACEHOLDER), &ph, UI_TEXT_W); }
-        pk_rect(UI_TEXT_X, y + 2, 1, 9, PK_INK);
+        if (!s_osk) { TextStyle ph = { FONT_G9, PK_DARK, 0, 0 }; text_draw(CANVAS_FIXED, tx0, y + 2, S(STR_CHAT_PLACEHOLDER), &ph, avail); }
+        else pk_rect(tx0, y + 3, 1, 11, PK_TITLE);
         return;
     }
     // show the tail that fits
-    int avail = UI_TEXT_W - 4, pw = 0;
+    int pw = 0;
     { const u8 *q = pb, *e = pb + pn; while (q < e) pw += text_cp_width(utf8_next(&q, e), FONT_G9); }
+    if (pn) pw += 2;
     const u8 *p = s_in, *end = s_in + s_in_len;
     int w = 0; { const u8 *q = p; while (q < end) w += text_cp_width(utf8_next(&q, end), FONT_G9); }
     while (p < end && w + pw > avail) { w -= text_cp_width(utf8_next(&p, end), FONT_G9); }
-    int x = UI_TEXT_X;
-    x += text_draw_n(CANVAS_FIXED, x, y, (const char *)p, (u32)(end - p), &ink, 0);
+    int x = tx0;
+    x += text_draw_n(CANVAS_FIXED, x, y + 2, (const char *)p, (u32)(end - p), &ink, 0);
     if (pn) {
         int x0 = x;
-        x += text_draw_n(CANVAS_FIXED, x, y, (const char *)pb, pn, &pre, 0);
-        pk_rect(x0, y + 11, x - x0, 1, PK_ORANGE);   // amber underline (preedit)
+        pk_rect(x0, y + 2, pw, 12, PK_AMBER);
+        text_draw_n(CANVAS_FIXED, x0 + 1, y + 2, (const char *)pb, pn, &ink, 0);
+        pk_rect(x0, y + 14, pw, 1, PK_ORANGE);   // preedit underline
+        x = x0 + pw;
     }
-    pk_rect(x + 1, y + 2, 1, 9, PK_INK);
+    pk_rect(x + 1, y + 3, 1, 11, PK_TITLE);
 }
 
+// Window title band: "CHAT · model" and the turn state chip (think / t/s / ▶ / stopping).
 static void draw_chip(void)
 {
     if (!s_active) return;
-    ui_status(S(STR_STATUS_CHAT), g_title);
+    char title[96]; u32 n = 0;
+    const char *a = S(STR_STATUS_CHAT);
+    while (*a && n < 40) title[n++] = *a++;
+    if (g_title[0]) { title[n++] = ' '; title[n++] = (char)0xC2; title[n++] = (char)0xB7; title[n++] = ' '; for (const char *b = g_title; *b && n < sizeof title - 1; b++) title[n++] = *b; }
+    title[n] = 0;
     char buf[24]; const char *t = 0;
     if (s_state == ST_THINKING) t = S(STR_CHIP_THINK);
     else if (s_state == ST_STREAMING && s_tps) {
-        u32 a = s_tps / 10, b = s_tps % 10, i = 0;
-        char d[6]; int k = 0; do { d[k++] = (char)('0' + a % 10); a /= 10; } while (a && k < 5);
+        u32 a2 = s_tps / 10, b = s_tps % 10, i = 0;
+        char d[6]; int k = 0; do { d[k++] = (char)('0' + a2 % 10); a2 /= 10; } while (a2 && k < 5);
         while (k) buf[i++] = d[--k];
         buf[i++] = '.'; buf[i++] = (char)('0' + b); buf[i++] = 't'; buf[i++] = '/'; buf[i++] = 's'; buf[i] = 0;
         t = buf;
     } else if (s_state == ST_STREAMING) t = "\342\226\266";
     else if (s_state == ST_STOPPING) t = "\342\227\274\342\200\246";
     else if (link_oq_count() && link_state() != LBA_ST_SESSION) t = S(STR_CHAT_QUEUED);
-    if (!t) return;
-    TextStyle st = { FONT_G7, PK_AMBER, 0, 0 };
-    int w = text_width(t, FONT_G7);
-    pk_rect(224 - w - 4, 1, w + 4, 9, PK_TITLE);
-    text_draw(CANVAS_FIXED, 224 - w - 2, 1, t, &st, 0);
+    int cw = t ? text_width(t, FONT_G7) + 6 : 0;
+    pk_titlebar(2, 2, 236, 0, PK_ICON_SPARK, true);
+    TextStyle st = { FONT_G7, PK_WHITE, 0, 0 };
+    int lim = 222 - cw - (cw ? 4 : 0) - 14;
+    text_draw(CANVAS_FIXED, 15, 3, title, &st, lim);
+    text_draw(CANVAS_FIXED, 14, 3, title, &st, lim);
+    if (t) pk_chip(222 - cw, 3, t, PK_DESK, PK_AMBER, PK_TITLE);
 }
+
+void chat_redraw_title(void) { draw_chip(); }
 
 static void draw_hint(void)
 {
-    if (!s_active || s_osk) return;
-    pk_taskbar(S(s_busy ? STR_HINT_STREAMING : STR_HINT_CHAT), 0);
+    if (!s_active) return;
+    if (s_m5) pk_taskbar("A yes  B no  R always", 0);
+    else pk_taskbar(S(s_osk ? STR_HINT_OSK : s_busy ? STR_HINT_STREAMING : STR_HINT_CHAT), 0);
+}
+
+// M5 shape (test preview only): APPROVE EDIT? dialog with a 2-line diff and YES / NO buttons.
+static void draw_approve(void)
+{
+    static const char *const k_always[3] = { "R \352\270\270\352\262\214=\355\225\255\354\203\201", "hold R=always", "R\351\225\267\346\212\274\343\201\227=\345\270\270\343\201\253" };
+    PkRect d = pk_window(10, 84, 224, 58, "APPROVE EDIT?", PK_ICON_PENCIL);
+    pk_rect(d.x + 1, d.y, d.w - 2, 20, PK_WHITE);
+    pk_frame(d.x + 1, d.y, d.w - 2, 20, PK_BEV);
+    pk_text(d.x + 4, d.y, "- let mut v = Vec::new();", FONT_MONO7, PK_RED, 0);
+    pk_text(d.x + 4, d.y + 9, "+ buf.clear();", FONT_MONO7, PK_GREEN, 0);
+    pk_text_r(d.x + d.w - 4, d.y + 9, "main.rs +3 -5", FONT_G7, PK_BEV);
+    pk_button(d.x + 1, d.y + 22, 66, "YES", "A", true);
+    pk_button(d.x + 70, d.y + 22, 60, "NO", "B", false);
+    pk_text(d.x + 136, d.y + 25, k_always[g_set.lang < 3 ? g_set.lang : 1], FONT_G7, PK_DARK, d.w - 138);
+}
+
+// Rows LOWER_Y..144 of the window: interior, input field, OSK panel (or approval box).
+static void draw_lower(void)
+{
+    pk_rect(2, LOWER_Y, 236, 143 - LOWER_Y, PK_FACE);
+    pk_rect(1, 144, 238, 1, PK_BEV);
+    pk_rect(3, LOWER_Y, 234, 142 - LOWER_Y, PK_WHITE);
+    pk_rect(3, LOWER_Y, 1, 142 - LOWER_Y, PK_BEV);
+    pk_rect(236, LOWER_Y, 1, 142 - LOWER_Y, PK_BEV);
+    pk_rect(3, 142, 234, 1, PK_BEV);
+    if (s_m5) { chatlog_set_view(VIEW_Y, 84 - VIEW_Y - 2); draw_approve(); }
+    else if (s_osk) { chatlog_set_view(VIEW_Y, OSK_VIEW_H); osk_open(); }
+    else chatlog_set_view(VIEW_Y, CHAT_VIEW_H);
+    draw_input();
+    draw_hint();
 }
 
 static void layout(void)
 {
     ui_clear_fixed();
-    if (s_osk) {
-        chatlog_set_view(OSK_VIEW_Y, OSK_VIEW_H);
-        pk_rect(0, OSK_INPUT_Y - 1, 240, 1, PK_BEV);
-        osk_open();
-    } else {
-        chatlog_set_view(UI_BODY_Y, UI_BODY_H);
-        ui_rule_and_hint(s_busy ? STR_HINT_STREAMING : STR_HINT_CHAT);
-    }
+    PkRect r = pk_window(0, 0, 240, 146, 0, PK_ICON_SPARK);
+    pk_rect(r.x, r.y, r.w, r.h, PK_WHITE);
+    pk_frame(r.x, r.y, r.w, r.h, PK_BEV);
     draw_chip();
-    draw_input();
+    draw_lower();
 }
 
 void app_send_focus(u8 focus, u8 screen)
@@ -196,6 +252,7 @@ void app_send_focus(u8 focus, u8 screen)
 void chat_enter(void)
 {
     s_active = true;
+    s_m5 = 0;
     oam_shadow_reset();
     g_regs.dispcnt |= DCNT_BG0 | DCNT_WIN0;
     layout();
@@ -208,8 +265,17 @@ static void set_osk(bool on)
     if (on == s_osk) return;
     if (!on) flush_preedit();
     s_osk = on;
-    layout();
+    draw_lower();     // ~360 tiles (3 VBlanks) instead of the whole canvas
     app_send_focus(on ? 2 : 1, 2);
+}
+
+void chat_preview_m5(void)
+{
+    if (app_scene() != SCENE_CHAT) return;
+    chatlog_append_tool("src/main.rs");
+    s_osk = false;
+    s_m5 = 1;
+    draw_lower();
 }
 
 static void send_message(void)
@@ -276,9 +342,23 @@ void chat_update(void)
         if (link_send(LBA_T_STOP, p, 5) == 0) { s_stop_sent = 1; s_res.stops_sent++; s_state = ST_STOPPING; s_b_long = 1; draw_chip(); }
     }
     if (key_released() & KEY_B) { bool was_long = s_b_long; s_b_long = 0; if (was_long) return; }
+    if (s_m5) {
+        if (hit & (KEY_A | KEY_B)) { s_m5 = 0; draw_lower(); }
+        return;
+    }
     if (s_osk) {
         OskKey k;
-        if (osk_update(&k)) osk_key(&k);
+        u8 layer0 = osk_layer();
+        if (osk_update(&k)) {
+            switch (k.kind) {
+            case OSK_K_BS:      backspace(); break;
+            case OSK_K_SPACE:   if (s_kana_len || hangul_preedit(&s_hs)) flush_preedit(); else insert_cp(' '); draw_input(); break;
+            case OSK_K_SEND:    send_message(); return;
+            case OSK_K_LAYER:   if (osk_layer() != layer0) { flush_preedit(); draw_input(); app_send_focus(2, 2); } break;
+            case OSK_K_REPLACE: flush_preedit(); delete_last(s_in, &s_in_len); insert_cp(k.cp); draw_input(); break;
+            default:            osk_key(&k); break;
+            }
+        }
         if (rep & KEY_B) { if (!s_in_len && !hangul_preedit(&s_hs) && !s_kana_len && (hit & KEY_B)) { set_osk(false); return; } if (!s_busy || key_held_frames(KEY_B) < 16) backspace(); }
         if (hit & KEY_L) { osk_toggle_shift(); }
         if (hit & KEY_R) { if (s_kana_len || hangul_preedit(&s_hs)) flush_preedit(); else insert_cp(' '); draw_input(); }

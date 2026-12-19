@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 fn stream_once(delay_ms: u64) -> (u32, u32, u32, lba_bridge::romsim::LinkStats, u64) {
     let reply = "안녕하세요! 저는 테스트용 모의 모델입니다. Hello from the mock model; this reply streams in small chunks. こんにちは、これはストリーミングのテストです。".repeat(8);
-    let m = ModelEntry { model_id: 1, name: "mock".into(), detail: String::new(), endpoint: "mock".into(), runtime: 7, flags: 1 | 16,
+    let m = ModelEntry { model_id: 1, name: "mock".into(), detail: String::new(), endpoint: "mock".into(), addr: String::new(), runtime: 7, flags: 1 | 16,
         provider: Some(Arc::new(MockProvider::text(&reply, 6, delay_ms))), local: true };
     let e = ChatEngine::with_models(Arc::new(MemoryStore::default()), vec![m]);
     let mut h = Harness::new(21);

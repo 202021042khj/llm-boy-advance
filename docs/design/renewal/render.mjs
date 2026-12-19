@@ -617,6 +617,125 @@ function d3Settings() {
   save('d3_settings');
 }
 
-d1Boot(); d1Chat(); d1Settings();
-d2Boot(); d2Chat(); d2Settings();
-d3Boot(); d3Chat(); d3Settings();
+// chip: small rounded label. kind: fill/text colours
+function chip(x, y, label, fill, ink, bg) {
+  const w = tw(F.g7, label) + 6; rbox.bg = bg; rbox(x, y, w, 10, fill, null, 1);
+  text(F.g7, label, x + 3, y, ink); return w;
+}
+
+function d3Models() {
+  const c = d3; begin(D3); d3Desk();
+  const r = win(0, 0, W, 147, 'MODELS', 'chip');
+  rect(r.x, r.y, r.w, r.h, c.face);
+  // group tabs with L / R shoulder caps
+  const tabY = r.y + 2;
+  const cap = (x, k) => { rect(x, tabY + 1, 11, 10, c.dark); text(F.g7, k, x + 3, tabY + 1, c.white); };
+  cap(r.x + 3, 'L'); cap(r.x + r.w - 14, 'R');
+  [['LOCAL', 'plug', true], ['CLOUD', 'globe', false]].forEach(([l, ic, on], i) => {
+    const x = r.x + 18 + i * 98, w = 96;
+    if (on) { rect(x, tabY, w, 13, c.blue); frame(x, tabY, w, 13, c.navy); hl(x + 1, tabY + 1, w - 2, c.sky); }
+    else bevel(x, tabY, w, 13);
+    icon(ic, x + 30, tabY + 3, { 1: on ? c.amber : c.dark });
+    text(F.g7, l, x + 41, tabY + 2, on ? c.white : c.dark, { bold: on });
+  });
+  // provider card (sunken)
+  const py = r.y + 18;
+  bevel(r.x + 3, py, r.w - 6, 92, false);
+  rect(r.x + 5, py + 2, r.w - 10, 14, c.shade);
+  icon('term', r.x + 8, py + 5, { 1: c.ink, 2: c.white, 3: c.green });
+  text(F.g9, 'oMLX', r.x + 19, py + 3, c.ink, { bold: true });
+  text(F.g7, '127.0.0.1:8000', r.x + 48, py + 4, c.dark);
+  let cx = r.x + r.w - 8;
+  cx -= tw(F.g7, '● online') + 6; chip(cx, py + 4, '● online', c.green, c.white, c.shade);
+  cx -= tw(F.g7, 'local') + 9; chip(cx, py + 4, 'local', c.cyan, c.ink, c.shade);
+  const models = [['Qwen2.5-Coder-3B', '3B · 4bit', true, false], ['Qwen3.5-9B', '9B · 4bit', false, true], ['gemma-4-e4b', 'e4b · 4bit', false, false]];
+  models.forEach(([n, meta, cur, sel], i) => {
+    const y = py + 19 + i * 17;
+    if (sel) { rbox.bg = c.face; rbox(r.x + 6, y - 1, r.w - 12, 16, c.sky, c.blue); icon('arrowR', r.x + 8, y + 3, { 1: c.ink }); }
+    // radio
+    const rx = r.x + 18; rbox.bg = sel ? c.sky : c.face; rbox(rx, y + 3, 9, 9, c.white, c.ink, 2);
+    if (cur) rect(rx + 3, y + 6, 3, 3, c.blue);
+    text(F.g9, n, r.x + 32, y + 1, c.ink, { bold: cur });
+    textR(F.g7, meta, r.x + r.w - (cur ? 46 : 10), y + 3, sel ? c.navy : c.dark);
+    if (cur) chip(r.x + r.w - 42, y + 3, '사용중', c.amber, c.ink, sel ? c.sky : c.face);
+  });
+  // second provider: offline, collapsed
+  const oy = py + 72;
+  hl(r.x + 6, oy - 2, r.w - 12, c.bev);
+  icon('term', r.x + 8, oy + 3, { 1: c.bev, 2: c.face, 3: c.bev });
+  text(F.g9, 'Ollama', r.x + 19, oy + 1, c.bev);
+  text(F.g7, ':11434', r.x + 58, oy + 2, c.bev);
+  chip(r.x + r.w - 8 - tw(F.g7, 'offline') - 6, oy + 2, 'offline', c.bev, c.face, c.face);
+  // footer: cloud teaser + rescan
+  const fy = r.y + 113;
+  text(F.g7, 'CLOUD', r.x + 5, fy + 2, c.dark, { bold: true });
+  let fx = r.x + 38;
+  fx += chip(fx, fy + 2, 'Anthropic', c.purple, c.white, c.face) + 3;
+  fx += chip(fx, fy + 2, 'OpenAI', c.bev, c.face, c.face) + 3;
+  text(F.g7, '키 필요', fx + 1, fy + 2, c.bev);
+  btn(r.x + r.w - 56, fy, 54, 'SCAN', 'Y', false);
+  d3Taskbar([['↕', 'pick'], ['A', 'use'], ['L/R', 'group']]);
+  save('d3_models');
+}
+
+function d3Osk() {
+  const c = d3; begin(D3); d3Desk();
+  const r = win(0, 0, W, 147, 'CHAT · Qwen2.5-Coder-3B', 'spark');
+  rect(r.x, r.y, r.w, r.h, c.white); frame(r.x, r.y, r.w, r.h, c.bev);
+  let y = r.y + 2;
+  // assistant bubble (compact, chat is pushed up by the keyboard)
+  icon('bot', 6, y + 3, { 1: c.ink, 2: c.cyan });
+  const a = 'parse() 고쳤어요. 더 할 일 있나요?';
+  rect(17, y, tw(F.g9, a) + 10, 14, c.face); frame(17, y, tw(F.g9, a) + 10, 14, c.bev);
+  text(F.g9, a, 22, y + 1, c.ink);
+  y += 17;
+  // input field with preedit
+  rect(r.x + 2, y, r.w - 4, 16, c.white); frame(r.x + 2, y, r.w - 4, 16, c.ink); hl(r.x + 3, y + 1, r.w - 6, c.shade);
+  icon('pencil', r.x + 6, y + 4, { 1: c.ink, 2: c.amber, 3: c.orange });
+  let ix = r.x + 17 + text(F.g9, '테스트도 추가', r.x + 17, y + 2, c.ink);
+  // preedit block: highlighted + underline
+  const pre = '해';
+  rect(ix, y + 2, tw(F.g9, pre) + 2, 12, c.amber); text(F.g9, pre, ix + 1, y + 2, c.ink); hl(ix, y + 14, tw(F.g9, pre) + 2, c.orange);
+  ix += tw(F.g9, pre) + 2; vl(ix + 1, y + 3, 11, c.blue);
+  textR(F.g7, '14/256', r.x + r.w - 6, y + 4, c.bev);
+  // keyboard panel
+  const ky = y + 23, kx = 2, kw = 236;
+  rect(kx, ky, kw, 147 - ky - 1, c.face); hl(kx, ky, kw, c.ink); hl(kx, ky + 1, kw, c.white);
+  // layer tabs
+  const tabs = ['EN', '한', 'かな', '123'];
+  tabs.forEach((t, i) => {
+    const x = kx + 3 + i * 34, on = i === 1;
+    if (on) { rbox.bg = c.face; rbox(x, ky + 3, 32, 11, c.blue, c.navy, 1); text(F.g7, t, x + 16 - (tw(F.g7, t) >> 1), ky + 4, c.white, { bold: true }); }
+    else { bevel(x, ky + 3, 32, 11); textC(F.g7, t, x + 16, ky + 4, c.dark); }
+  });
+  text(F.g7, 'SE 레이어', kx + 142, ky + 4, c.dark);
+  textR(F.g7, '두벌식', kx + kw - 4, ky + 4, c.bev);
+  // keys
+  const rows = [['ㅂ','ㅈ','ㄷ','ㄱ','ㅅ','ㅛ','ㅕ','ㅑ','ㅐ','ㅔ'], ['ㅁ','ㄴ','ㅇ','ㄹ','ㅎ','ㅗ','ㅓ','ㅏ','ㅣ'], ['⇧','ㅋ','ㅌ','ㅊ','ㅍ','ㅠ','ㅜ','ㅡ','←']];
+  const KW = 22, KH = 14, P = 23;
+  const key = (x, yy, w, l, o = {}) => {
+    rect(x, yy, w, KH, c.ink);
+    const fill = o.sel ? c.amber : o.mod ? c.shade : c.white;
+    rect(x + 1, yy + 1, w - 2, KH - 2, fill); hl(x + 1, yy + KH - 2, w - 2, o.sel ? c.orange : c.bev);
+    px(x, yy, c.face); px(x + w - 1, yy, c.face); px(x, yy + KH - 1, c.face); px(x + w - 1, yy + KH - 1, c.face);
+    const f = /[ㄱ-ㆎ]/.test(l) ? F.g9 : F.g7;
+    textC(f, l, x + (w >> 1), yy + (f === F.g9 ? 0 : 2), c.ink, { bold: !!o.sel && f === F.g7 });
+  };
+  rows.forEach((row, j) => {
+    const yy = ky + 17 + j * 15;
+    const off = kx + 3 + Math.floor((10 - row.length) * P / 2);
+    row.forEach((l, i) => key(off + i * P, yy, KW, l, { sel: j === 1 && i === 4, mod: l === '⇧' || l === '←' }));
+  });
+  const by = ky + 17 + 45;
+  key(kx + 3, by, 45, '한/EN', { mod: true });
+  key(kx + 49, by, 114, 'space', {});
+  key(kx + 164, by, 30, '.,?', { mod: true });
+  key(kx + 195, by, 38, '↵ 보내기', { sel: false, mod: true });
+  d3Taskbar([['A', 'type'], ['B', 'del'], ['ST', 'send']]);
+  save('d3_osk');
+}
+
+const ALL = { d1Boot, d1Chat, d1Settings, d2Boot, d2Chat, d2Settings, d3Boot, d3Chat, d3Settings, d3Models, d3Osk };
+// `node render.mjs d3Models d3Osk` renders only the named screens.
+const pick = process.argv.slice(2);
+for (const [n, fn] of Object.entries(ALL)) if (!pick.length || pick.includes(n)) fn();

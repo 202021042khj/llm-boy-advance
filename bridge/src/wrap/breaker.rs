@@ -3,8 +3,8 @@
 //! C code compiled for the host (tests/wrap_t4.rs, feature "romtext").
 use super::metrics::*;
 
-/// Text column of the chat log (UI_TEXT_X..UI_TEXT_X+UI_TEXT_W).
-pub const TEXT_PX: i32 = 222;
+/// Chat text width in px (ROM design pass 2 bubbles; the ROM also sends it in HELLO/CAPS).
+pub const TEXT_PX: i32 = 198;
 
 pub fn can_break_between(a: char, b: char) -> bool {
     if a == ' ' { return true; }

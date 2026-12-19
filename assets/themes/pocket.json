@@ -3,7 +3,7 @@
   "id": "pocket",
   "index": 4,
   "label": "Pocket",
-  "_comment": "Pocket OS (design renewal 2026-12, docs/design/renewal render.mjs D3). paper=window white, paper-2=window face, paper-3=sky selection, rule=bevel shadow, ink-hi=title-bar blue, code-dim=desk navy, reserved=deep (desk dither, drop shadow).",
+  "_comment": "Pocket OS (design renewal 2026-12, docs/design/renewal render.mjs D3). paper=window white, paper-2=window face, paper-3=sky selection, rule=bevel shadow, ink-hi=title-bar blue, code-dim=desk navy, reserved=deep (desk dither, drop shadow). ROM design pass 2: add-bg=shade #D9D1BE, del-bg=cyan #8AD5EA, stderr=purple #B98DE2 (unused roles in the ROM; Pocket has no diff view yet).",
   "roles": {
     "paper": [31, 31, 31],
     "paper-2": [30, 29, 28],
@@ -15,10 +15,10 @@
     "accent": [30, 22, 8],
     "accent-dim": [28, 13, 7],
     "add": [10, 22, 13],
-    "add-bg": [26, 29, 26],
+    "add-bg": [26, 25, 23],
     "del": [26, 9, 11],
-    "del-bg": [30, 26, 26],
-    "stderr": [22, 8, 6],
+    "del-bg": [17, 26, 28],
+    "stderr": [22, 17, 27],
     "code-dim": [5, 6, 13],
     "reserved": [2, 3, 6]
   }

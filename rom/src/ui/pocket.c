@@ -3,8 +3,10 @@
 // FIXED shadow canvas with palette roles; colours come from the active theme.
 #include "app/app.h"
 
-void pk_rect(int x, int y, int w, int h, u8 role) { canvas_fill_rect(CANVAS_FIXED, x, y, w, h, role); }
-static void px1(int x, int y, u8 role) { canvas_fill_rect(CANVAS_FIXED, x, y, 1, 1, role); }
+// Target canvas: FIXED by default; chatlog switches to LOG while it paints bubbles/cards.
+CanvasId g_pk_cv = CANVAS_FIXED;
+void pk_rect(int x, int y, int w, int h, u8 role) { canvas_fill_rect(g_pk_cv, x, y, w, h, role); }
+static void px1(int x, int y, u8 role) { canvas_fill_rect(g_pk_cv, x, y, 1, 1, role); }
 
 void pk_frame(int x, int y, int w, int h, u8 role)
 {
@@ -36,27 +38,187 @@ static const char *const k_icons[PK_ICON_COUNT][8] = {
     [PK_ICON_CROSS] = { "........", ".1...1..", "..1.1...", "...1....", "..1.1...", ".1...1..", "........", "........" },
     [PK_ICON_LINK]  = { "........", ".11..11.", "1..11..1", "1..11..1", ".11..11.", "........", "........", "........" },
     [PK_ICON_USER]  = { "..1111..", ".122221.", ".122221.", "..1111..", ".111111.", "12222221", "12222221", "........" },
+    // design pass 2 (render.mjs ICON)
+    [PK_ICON_CHIP]    = { ".1.1.1..", "1111111.", ".1...1..", "11.2.11.", ".1...1..", "1111111.", ".1.1.1..", "........" },
+    [PK_ICON_GLOBE]   = { "..111...", ".1.1.1..", "1111111.", "1..1..1.", "1111111.", ".1.1.1..", "..111...", "........" },
+    [PK_ICON_PALETTE] = { "..1111..", ".1....1.", "1.2.3..1", "1......1", "1.4..111", ".1...1..", "..111...", "........" },
+    [PK_ICON_SHIELD]  = { ".111111.", ".1....1.", ".1.11.1.", ".1.11.1.", "..1..1..", "..1..1..", "...11...", "........" },
+    [PK_ICON_SPEAKER] = { "...1....", "..11..1.", "1111.1..", "1111.1.1", "1111.1..", "..11..1.", "...1....", "........" },
+    [PK_ICON_TERM]    = { "11111111", "12222221", "1.1....1", "1..1...1", "1.1.33.1", "1......1", "11111111", "........" },
+    [PK_ICON_PLUG]    = { "..1..1..", "..1..1..", ".111111.", ".111111.", "..1111..", "...11...", "...11...", "........" },
+    [PK_ICON_FILE]    = { "11111...", "1...11..", "1...1.1.", "1...1111", "1.22..21", "1......1", "1.222..1", "11111111" },
+    [PK_ICON_PENCIL]  = { ".....11.", "....1221", "...1221.", "..1221..", ".1221...", "1331....", "111.....", "........" },
+    [PK_ICON_CHECK]   = { "........", "......1.", ".....11.", "1...11..", "11.11...", ".111....", "..1.....", "........" },
+    [PK_ICON_ARROW_R] = { "........", "..1.....", "..11....", "..111...", "..11....", "..1.....", "........", "........" },
+    [PK_ICON_ARROW_L] = { "........", "....1...", "...11...", "..111...", "...11...", "....1...", "........", "........" },
+    [PK_ICON_BOT]     = { "...1....", ".11111..", "1.2.2.1.", "1.....1.", ".11111..", "..1.1...", ".11111..", "........" },
 };
 
 void pk_icon_cv(CanvasId cv, u8 icon, int x, int y, u8 c1, u8 c2)
+{
+    u8 map[4] = { c1, c2, c2, c2 };
+    pk_icon_map_cv(cv, icon, x, y, map);
+}
+
+void pk_icon_map_cv(CanvasId cv, u8 icon, int x, int y, const u8 map[4])
 {
     if (icon >= PK_ICON_COUNT) return;
     for (int j = 0; j < 8; j++) {
         const char *row = k_icons[icon][j];
         for (int i = 0; i < 8; i++) {
-            if (row[i] == '1') canvas_fill_rect(cv, x + i, y + j, 1, 1, c1);
-            else if (row[i] == '2') canvas_fill_rect(cv, x + i, y + j, 1, 1, c2);
+            char ch = row[i];
+            if (ch >= '1' && ch <= '4') canvas_fill_rect(cv, x + i, y + j, 1, 1, map[ch - '1']);
         }
     }
 }
 
-void pk_icon(u8 icon, int x, int y, u8 c1, u8 c2) { pk_icon_cv(CANVAS_FIXED, icon, x, y, c1, c2); }
+void pk_icon(u8 icon, int x, int y, u8 c1, u8 c2) { pk_icon_cv(g_pk_cv, icon, x, y, c1, c2); }
+void pk_icon_map(u8 icon, int x, int y, const u8 map[4]) { pk_icon_map_cv(g_pk_cv, icon, x, y, map); }
+
+// 16x16 avatars (render.mjs ICON16). '1'..'5' index the colour map.
+static const char *const k_icon16[PK_ICON16_COUNT][16] = {
+    [PK_ICON16_ROBOT] = {
+        ".......11.......", ".......22.......", "...1111111111...", "..122222222221..",
+        "..123333333321..", ".1123433334321.1", ".1123433334321.1", "..123333333321..",
+        "..123335533321..", "..122222222221..", "...1111111111...", "....12222221....",
+        "..112222222211..", ".12212222221221.", ".11.12222221.11.", ".....111111.....",
+    },
+    [PK_ICON16_PERSON] = {
+        ".....111111.....", "....12222221....", "...1222222221...", "...1232222321...",
+        "...1222222221...", "...1222442221...", "....12222221....", ".....111111.....",
+        "...1155555511...", "..155555555551..", ".15555555555551.", ".15555555555551.",
+        ".15555555555551.", ".11111111111111.", "................", "................",
+    },
+};
+
+// Runs of equal colour per row keep the canvas call count low (avatars repaint per line).
+void pk_icon16(u8 which, int x, int y, const u8 map[5])
+{
+    if (which >= PK_ICON16_COUNT) return;
+    for (int j = 0; j < 16; j++) {
+        const char *row = k_icon16[which][j];
+        int i = 0;
+        while (i < 16) {
+            char ch = row[i];
+            int n = 1;
+            while (i + n < 16 && row[i + n] == ch) n++;
+            if (ch >= '1' && ch <= '5') canvas_fill_rect(g_pk_cv, x + i, y + j, n, 1, map[ch - '1']);
+            i += n;
+        }
+    }
+}
 
 int pk_text_bold(int x, int y, const char *s, u8 cut, u8 role)
 {
     TextStyle st = { cut, role, 0, 0 };
-    text_draw(CANVAS_FIXED, x + 1, y, s, &st, 0);
-    return text_draw(CANVAS_FIXED, x, y, s, &st, 0) + 1;
+    text_draw(g_pk_cv, x + 1, y, s, &st, 0);
+    return text_draw(g_pk_cv, x, y, s, &st, 0) + 1;
+}
+
+int pk_text(int x, int y, const char *s, u8 cut, u8 role, int max_w)
+{
+    TextStyle st = { cut, role, 0, 0 };
+    return text_draw(g_pk_cv, x, y, s, &st, max_w);
+}
+
+int pk_text_c(int cx, int y, const char *s, u8 cut, u8 role)
+{
+    return pk_text(cx - (text_width(s, cut) >> 1), y, s, cut, role, 0);
+}
+
+int pk_text_r(int xr, int y, const char *s, u8 cut, u8 role)
+{
+    return pk_text(xr - text_width(s, cut), y, s, cut, role, 0);
+}
+
+// Rounded box (render.mjs rbox): fill, optional border (PK_NONE), corners knocked back to `bg`.
+// r = 1 knocks one pixel per corner, r = 2 three pixels plus an inner border pixel.
+void pk_rbox(int x, int y, int w, int h, u8 fill, u8 border, int r, u8 bg)
+{
+    pk_rect(x, y, w, h, fill);
+    if (border != PK_NONE) pk_frame(x, y, w, h, border);
+    px1(x, y, bg); px1(x + w - 1, y, bg); px1(x, y + h - 1, bg); px1(x + w - 1, y + h - 1, bg);
+    if (r == 2) {
+        px1(x + 1, y, bg); px1(x + w - 2, y, bg); px1(x + 1, y + h - 1, bg); px1(x + w - 2, y + h - 1, bg);
+        px1(x, y + 1, bg); px1(x + w - 1, y + 1, bg); px1(x, y + h - 2, bg); px1(x + w - 1, y + h - 2, bg);
+        if (border != PK_NONE) {
+            px1(x + 1, y + 1, border); px1(x + w - 2, y + 1, border);
+            px1(x + 1, y + h - 2, border); px1(x + w - 2, y + h - 2, border);
+        }
+    }
+}
+
+// Chip: 10px rounded label in G7 (render.mjs chip). Returns its width.
+int pk_chip(int x, int y, const char *label, u8 fill, u8 ink, u8 bg)
+{
+    int w = text_width(label, FONT_G7) + 6;
+    pk_rbox(x, y, w, 10, fill, PK_NONE, 1, bg);
+    pk_text(x + 3, y, label, FONT_G7, ink, 0);
+    return w;
+}
+
+// Toggle switch 22x9: green track when on, white knob with a shade lip.
+void pk_toggle(int x, int y, bool on)
+{
+    pk_rect(x, y, 22, 9, on ? PK_GREEN : PK_BEV);
+    pk_frame(x, y, 22, 9, PK_INK);
+    int kx = on ? x + 12 : x + 1;
+    pk_rect(kx, y + 1, 9, 7, PK_WHITE);
+    pk_rect(kx, y + 7, 9, 1, PK_SHADE);
+}
+
+// Radio 9x9: white disc with ink ring, blue dot when on.
+void pk_radio(int x, int y, bool on, u8 bg)
+{
+    pk_rbox(x, y, 9, 9, PK_WHITE, PK_INK, 2, bg);
+    if (on) pk_rect(x + 3, y + 3, 3, 3, PK_TITLE);
+}
+
+// Key cap: ink outline with cut corners, white / shade (modifier) / amber (selected) face,
+// bevel (or orange) bottom lip, label centred. G9 for CJK labels, G7 otherwise.
+void pk_keycap(int x, int y, int w, int h, const char *label, u8 style, u8 bg)
+{
+    pk_rect(x, y, w, h, PK_INK);
+    u8 fill = style == PK_KEY_SEL ? PK_AMBER : style == PK_KEY_MOD ? PK_SHADE : style == PK_KEY_ON ? PK_TITLE : PK_WHITE;
+    pk_rect(x + 1, y + 1, w - 2, h - 2, fill);
+    pk_rect(x + 1, y + h - 2, w - 2, 1, style == PK_KEY_SEL ? PK_ORANGE : style == PK_KEY_ON ? PK_TITLE_LO : PK_BEV);
+    px1(x, y, bg); px1(x + w - 1, y, bg); px1(x, y + h - 1, bg); px1(x + w - 1, y + h - 1, bg);
+    if (!label || !label[0]) return;
+    const u8 *p = (const u8 *)label, *e = p; while (*e) e++;
+    u32 cp = utf8_next(&p, e);
+    u8 cut = (cp >= 0x2E80 && cp != 0xFF0E) ? FONT_G9 : FONT_G7;
+    u8 ink = style == PK_KEY_ON ? PK_WHITE : PK_INK;
+    int ty = cut == FONT_G9 ? y + ((h - 12) >> 1) : y + ((h - 10) >> 1);
+    int tw = text_width(label, cut) + (style == PK_KEY_SEL && cut == FONT_G7 ? 1 : 0);
+    int tx = x + ((w - tw) >> 1);
+    if (style == PK_KEY_SEL && cut == FONT_G7) pk_text_bold(tx, ty, label, cut, ink);
+    else pk_text(tx, ty, label, cut, ink, w);
+}
+
+// Tab: blue rounded tab with bold white label when on, raised bevel with dark label when off.
+void pk_tab(int x, int y, int w, int h, const char *label, bool on, u8 bg)
+{
+    if (on) {
+        pk_rbox(x, y, w, h, PK_TITLE, PK_DESK, 1, bg);
+        pk_rect(x + 1, y + 1, w - 2, 1, PK_SKY);
+        int tw = text_width(label, FONT_G7) + 1;
+        pk_text_bold(x + ((w - tw) >> 1), y + ((h - 10) >> 1), label, FONT_G7, PK_WHITE);
+    } else {
+        pk_bevel(x, y, w, h, true);
+        pk_text_c(x + (w >> 1), y + ((h - 10) >> 1), label, FONT_G7, PK_DARK);
+    }
+}
+
+// Control-panel tile 36x30 (settings categories): icon well + label. `focus` adds an amber ring.
+void pk_tile(int x, int y, u8 icon, const char *label, bool on, bool focus)
+{
+    if (on) { pk_rect(x, y, 36, 30, PK_TITLE); pk_frame(x, y, 36, 30, PK_DESK); }
+    else pk_bevel(x, y, 36, 30, true);
+    if (focus) pk_frame(x + 1, y + 1, 34, 28, PK_AMBER);
+    pk_rect(x + 10, y + 3, 16, 14, on ? PK_DESK : PK_SHADE);
+    u8 map[4] = { on ? PK_AMBER : PK_DARK, PK_RED, PK_GREEN, PK_TITLE };
+    pk_icon_map(icon, x + 14, y + 6, map);
+    pk_text_c(x + 18, y + 19, label, FONT_G7, on ? PK_WHITE : PK_INK);
 }
 
 // Title band: 11px blue with a sky top line and navy bottom line, white bold title, close box.
@@ -102,9 +264,9 @@ void pk_button(int x, int y, int w, const char *label, const char *key, bool pri
     px1(ix + 2, iy + 2, face); px1(ix + 1 + kw, iy + 2, face);
     px1(ix + 2, iy + 9, face); px1(ix + 1 + kw, iy + 9, face);
     static const TextStyle k = { FONT_G7, PK_WHITE, 0, 0 };
-    text_draw(CANVAS_FIXED, ix + 2 + ((kw - text_width(key, FONT_G7)) >> 1), iy, key, &k, 0);
+    text_draw(g_pk_cv, ix + 2 + ((kw - text_width(key, FONT_G7)) >> 1), iy, key, &k, 0);
     if (primary) pk_text_bold(ix + kw + 5, iy + 1, label, FONT_G7, PK_INK);
-    else { static const TextStyle l = { FONT_G7, PK_INK, 0, 0 }; text_draw(CANVAS_FIXED, ix + kw + 5, iy + 1, label, &l, 0); }
+    else { static const TextStyle l = { FONT_G7, PK_INK, 0, 0 }; text_draw(g_pk_cv, ix + kw + 5, iy + 1, label, &l, 0); }
 }
 
 // Taskbar (y146..159): ink line, raised face strip, hint tokens "KEY label" separated by
@@ -166,7 +328,7 @@ int pk_logo_text(int x, int y, const char *utf8, u8 cut, int sc, int base, int i
             int gy = y + sc * (fc->cell_y + (int)r);
             int sh = ital ? (by - gy) / ital : 0;
             for (u32 i = 0; bits; i++, bits >>= 1)
-                if (bits & 1) canvas_fill_rect(CANVAS_FIXED, pen + (int)i * sc + sh, gy, sc + 1, sc, role);
+                if (bits & 1) canvas_fill_rect(g_pk_cv, pen + (int)i * sc + sh, gy, sc + 1, sc, role);
         }
         pen += (glyph_adv(cut, g) + 1 + track) * sc;
     }

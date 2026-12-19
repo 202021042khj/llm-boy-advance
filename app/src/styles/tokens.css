@@ -111,10 +111,10 @@
   --rom-accent: #F7B542;
   --rom-accent-dim: #E76B39;
   --rom-add: #52B56B;
-  --rom-add-bg: #D6EFD6;
+  --rom-add-bg: #D6CEBD;
   --rom-del: #D64A5A;
-  --rom-del-bg: #F7D6D6;
-  --rom-stderr: #B54231;
+  --rom-del-bg: #8CD6E7;
+  --rom-stderr: #B58CDE;
   --rom-code-dim: #29316B;
   --rom-reserved: #101831;
 }

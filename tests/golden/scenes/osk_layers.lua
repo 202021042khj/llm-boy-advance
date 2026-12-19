@@ -1,5 +1,6 @@
 -- M4 OSK goldens: 4 layers (EN / 한 / かな / 123) x shift (off / on). Chat scene, A opens
 -- the OSK, L cycles shift (off -> one-shot -> lock -> off), SELECT = next layer.
+-- Design pass 2 (d3_osk.png, keys 12 px / pitch 13 from y 75): also かな page 2 (1/2 key).
 local function shot(name) return {op = "shot", name = name} end
 local W = {op = "wait_idle"}
 return {
@@ -22,6 +23,10 @@ return {
     {op = "keys", keys = {"SELECT"}}, {op = "frames", n = 4}, W, shot("osk_kana"),
     {op = "keys", keys = {"L"}}, {op = "frames", n = 4}, W, shot("osk_kana_shift"),
     {op = "keys", keys = {"L"}}, {op = "frames", n = 4}, {op = "keys", keys = {"L"}}, {op = "frames", n = 4},
+    {op = "keys", keys = {"DOWN"}}, {op = "frames", n = 4}, {op = "keys", keys = {"DOWN"}}, {op = "frames", n = 4},
+    {op = "keys", keys = {"A"}}, {op = "frames", n = 4}, W, shot("osk_kana_p2"),
+    {op = "keys", keys = {"A"}}, {op = "frames", n = 4},
+    {op = "keys", keys = {"UP"}}, {op = "frames", n = 4}, {op = "keys", keys = {"UP"}}, {op = "frames", n = 4},
     {op = "keys", keys = {"SELECT"}}, {op = "frames", n = 4}, W, shot("osk_num"),
     {op = "keys", keys = {"L"}}, {op = "frames", n = 4}, W, shot("osk_num_shift"),
     {op = "expect", counter = "vblank_overrun", cmp = "==", value = 0},

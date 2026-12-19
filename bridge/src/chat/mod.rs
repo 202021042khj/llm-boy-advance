@@ -297,7 +297,7 @@ fn send_list(g: &mut Inner) {
         let mut flags = m.flags;
         if sel.as_ref() == Some(&(m.name.clone(), m.endpoint.clone())) { flags |= 0x40; }
         let it = am::ModelItem { idx: i as u16, total, list_gen: g.list_gen, model_id: m.model_id, flags, runtime: m.runtime, ctx_k: 0,
-            name: m.name.clone(), detail: m.detail.clone(), endpoint: m.endpoint.clone() };
+            name: m.name.clone(), detail: m.detail.clone(), endpoint: m.endpoint.clone(), addr: m.addr.clone() };
         g.out.push((T_MODEL_ITEM, it.encode()));
     }
     let gen = g.list_gen;

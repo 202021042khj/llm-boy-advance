@@ -2084,6 +2084,7 @@ GBA 기본 빌드는 `0x00007FFF`(Galmuri 전 컷이 11,172 한글·가나·JIS 
 | str8 | name | |
 | str8 | detail | 예: `Q4_K_M · 4.7GB` |
 | str8 | endpoint | 예: `oMLX :8000`(키 절대 미포함) |
+| str8 | addr | (선택, ROM 디자인 패스 2) 프로바이더 주소 `127.0.0.1:8000`, 클라우드는 빈 문자열. 없으면 ROM은 endpoint의 포트를 쓴다 |
 
 **0x12 MODEL_LIST_END**: `u16 total, u16 list_gen, u8 scanning`.
 **0x13 MODEL_SELECT**: `u32 model_id, u16 list_gen, u8 mode(0 chat, 1 agent-ask, 2 agent-edit, 3 plan)`.

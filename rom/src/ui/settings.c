@@ -1,122 +1,274 @@
-// LLM Boy Advance - Settings-lite (spec 4.13): text size, language, theme, ...
+// LLM Boy Advance - Settings (spec 4.13), Pocket OS 2-pane look (design pass 2,
+// docs/design/renewal/png/d3_settings.png): a 2x3 control-panel grid of categories on the
+// left, the category's items on the right (cycle values, toggles, actions). Focus moves
+// category → items (A or →), B goes back (items → categories → previous scene).
+// The Agent category's M5 toggles and Risk chips are shape-only and appear only in the test
+// preview (MB_CMD_PREVIEW); normal use shows the real Approvals value there.
 #include "app/app.h"
+#include "link/link.h"
 
-enum { IT_SIZE, IT_LANG, IT_THEME, IT_GAMMA, IT_SPEED, IT_MOTION, IT_SOUND, IT_HINTS, IT_APPROVALS, IT_LINK_TEST, IT_COUNT };
+enum { CAT_MODEL, CAT_LANG, CAT_THEME, CAT_AGENT, CAT_LINK, CAT_SOUND, CAT_COUNT };
+enum { T_CYCLE, T_TOGGLE, T_ACTION, T_INFO, T_M5 };
+enum { V_NONE, V_SIZE, V_LANG, V_THEME, V_GAMMA, V_SPEED, V_MOTION, V_SOUND, V_HINTS, V_APPROVALS };
+#define MAX_ITEMS 5
 
-typedef struct Item { StrId label; StrId val0; u8 count; StrId desc; } Item;
-static const Item k_items[IT_COUNT] = {
-    { STR_SETTINGS_TEXT_SIZE,    STR_VAL_SIZE_COMPACT,        3, STR_SETTINGS_DESC_TEXT_SIZE },
-    { STR_SETTINGS_LANGUAGE,     STR_LANG_KO,                 3, STR_SETTINGS_DESC_LANGUAGE },
-    { STR_SETTINGS_THEME,        STR_VAL_THEME_GRAPHITE,      THEME_COUNT, STR_SETTINGS_DESC_THEME },
-    { STR_SETTINGS_LCD_GAMMA,    STR_VAL_GAMMA_EMULATOR,      2, STR_SETTINGS_DESC_LCD_GAMMA },
-    { STR_SETTINGS_TYPING_SPEED, STR_VAL_SPEED_NATURAL,       3, STR_SETTINGS_DESC_TYPING_SPEED },
-    { STR_SETTINGS_MOTION,       STR_VAL_MOTION_FULL,         2, STR_SETTINGS_DESC_MOTION },
-    { STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,           3, STR_SETTINGS_DESC_SOUND },
-    { STR_SETTINGS_HINTS,        STR_VAL_ON,                  2, STR_SETTINGS_DESC_HINTS },
-    { STR_SETTINGS_APPROVALS,    STR_VAL_APPROVALS_READS_AUTO,2, STR_COUNT },
-    { STR_SETTINGS_LINK_TEST,    STR_VAL_LINK_OPEN,           1, STR_SETTINGS_DESC_LINK_TEST },
+typedef struct Item { u8 type; u8 var; StrId label; StrId val0; u8 count; StrId desc; u8 arg; } Item;
+typedef struct Cat { const char *name; u8 icon; u8 n; Item items[MAX_ITEMS]; } Cat;
+
+static const Cat k_cats[CAT_COUNT] = {
+    [CAT_MODEL] = { "Model", PK_ICON_CHIP, 3, {
+        { T_ACTION, V_NONE,  STR_SETTINGS_MODEL_PICK,   STR_VAL_LINK_OPEN,     1, STR_SETTINGS_DESC_MODEL_PICK, SCENE_MODELS },
+        { T_INFO,   V_NONE,  STR_SETTINGS_MODEL_NOW,    STR_COUNT,             0, STR_COUNT, 0 },
+        { T_CYCLE,  V_SPEED, STR_SETTINGS_TYPING_SPEED, STR_VAL_SPEED_NATURAL, 3, STR_SETTINGS_DESC_TYPING_SPEED, 0 } } },
+    [CAT_LANG] = { "Lang", PK_ICON_GLOBE, 3, {
+        { T_CYCLE,  V_LANG,  STR_SETTINGS_LANGUAGE,     STR_LANG_KO,           3, STR_SETTINGS_DESC_LANGUAGE, 0 },
+        { T_CYCLE,  V_SIZE,  STR_SETTINGS_TEXT_SIZE,    STR_VAL_SIZE_COMPACT,  3, STR_SETTINGS_DESC_TEXT_SIZE, 0 },
+        { T_TOGGLE, V_HINTS, STR_SETTINGS_HINTS,        STR_COUNT,             0, STR_SETTINGS_DESC_HINTS, 0 } } },
+    [CAT_THEME] = { "Theme", PK_ICON_PALETTE, 3, {
+        { T_CYCLE,  V_THEME, STR_SETTINGS_THEME,        STR_VAL_THEME_GRAPHITE, THEME_COUNT, STR_SETTINGS_DESC_THEME, 0 },
+        { T_CYCLE,  V_GAMMA, STR_SETTINGS_LCD_GAMMA,    STR_VAL_GAMMA_EMULATOR, 2, STR_SETTINGS_DESC_LCD_GAMMA, 0 },
+        { T_TOGGLE, V_MOTION, STR_SETTINGS_MOTION,      STR_COUNT,             0, STR_SETTINGS_DESC_MOTION, 0 } } },
+    [CAT_AGENT] = { "Agent", PK_ICON_SHIELD, 1, {
+        { T_CYCLE,  V_APPROVALS, STR_SETTINGS_APPROVALS, STR_VAL_APPROVALS_READS_AUTO, 2, STR_SETTINGS_DESC_AGENT_M5, 0 } } },
+    [CAT_LINK] = { "Link", PK_ICON_LINK, 2, {
+        { T_ACTION, V_NONE,  STR_SETTINGS_LINK_TEST,    STR_VAL_LINK_OPEN,     1, STR_SETTINGS_DESC_LINK_TEST, SCENE_LINK_TEST },
+        { T_INFO,   V_NONE,  STR_SETTINGS_LINK_STATUS,  STR_COUNT,             1, STR_COUNT, 0 } } },
+    [CAT_SOUND] = { "Sound", PK_ICON_SPEAKER, 1, {
+        { T_CYCLE,  V_SOUND, STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,     3, STR_SETTINGS_DESC_SOUND, 0 } } },
 };
 
-#define ROW_Y(i)   (UI_BODY_Y + (i) * 12)
-#define VAL_RIGHT  218
+// M5 preview (test only): Agent toggles with dummy state, never stored.
+static const char *const k_m5_lab[4] = { "Ask before edit", "Ask before run", "Read without asking", "Outside workspace" };
+static u8 s_m5_val[4] = { 1, 1, 1, 0 };
+static bool s_m5;
 
-static u8 s_focus;
+// Geometry (window 0,0,240,146 → interior x3 y15 w234 h128).
+#define RX      3
+#define RY      15
+#define RW      234
+#define PX      (RX + 82)
+#define PW      (RW - 84)
+#define PY      (RY + 3)
+#define PH      118
+#define ITEM_Y(i) (RY + 24 + (i) * 15)
+
+static u8 s_cat, s_item, s_pane;   // s_pane: 0 categories, 1 items
 static u8 s_return;
 
-static u8 *item_value(u32 i)
+static u8 *var_ptr(u8 v)
 {
-    switch (i) {
-    case IT_SIZE:   return &g_set.cut;
-    case IT_LANG:   return &g_set.lang;
-    case IT_THEME:  return &g_set.theme;
-    case IT_GAMMA:  return &g_set.gamma;
-    case IT_SPEED:  return &g_set.speed;
-    case IT_MOTION: return &g_set.motion;
-    case IT_SOUND:  return &g_set.sound;
-    case IT_HINTS:  return &g_set.hints;
-    case IT_LINK_TEST: { static u8 zero; zero = 0; return &zero; }
-    default:        return &g_set.approvals;
+    switch (v) {
+    case V_SIZE:   return &g_set.cut;
+    case V_LANG:   return &g_set.lang;
+    case V_THEME:  return &g_set.theme;
+    case V_GAMMA:  return &g_set.gamma;
+    case V_SPEED:  return &g_set.speed;
+    case V_MOTION: return &g_set.motion;
+    case V_SOUND:  return &g_set.sound;
+    case V_HINTS:  return &g_set.hints;
+    case V_APPROVALS: return &g_set.approvals;
+    default: { static u8 zero; zero = 0; return &zero; }
     }
 }
 
-static void draw_row(u32 i)
+static int cat_items(void) { return (s_m5 && s_cat == CAT_AGENT) ? 4 : k_cats[s_cat].n; }
+
+static void draw_tile(int i)
 {
-    int y = ROW_Y(i);
-    bool focus = (i == s_focus);
-    canvas_fill_rect(CANVAS_FIXED, 0, y, 240, 12, PAL_PAPER);
-    if (focus) { pk_rect(3, y, 234, 12, PK_SKY); pk_frame(3, y, 234, 12, PK_TITLE); }
-    static const TextStyle lab = { FONT_G9, PAL_INK, 0, 0 };
-    static const TextStyle val = { FONT_G9, PAL_INK_HI, 0, 0 };
-    static const TextStyle arr = { FONT_G9, PAL_ACCENT, 0, 0 };
-    static const TextStyle arr_dim = { FONT_G9, PAL_INK_DIM, 0, 0 };
-    const Item *it = &k_items[i];
-    u8 v = *item_value(i);
-    text_draw(CANVAS_FIXED, UI_TEXT_X, y, S(it->label), &lab, 100);
-    const char *vs = S((StrId)(it->val0 + v));
-    int w = text_width(vs, FONT_G9);
-    text_draw(CANVAS_FIXED, VAL_RIGHT - w, y, vs, focus ? &val : &lab, 0);
-    if (focus && it->count > 1) {
-        text_draw(CANVAS_FIXED, VAL_RIGHT - w - 8, y, "\342\227\202", v > 0 ? &arr : &arr_dim, 0);            // U+25C2
-        text_draw(CANVAS_FIXED, VAL_RIGHT + 2, y, "\342\226\270", v + 1 < it->count ? &arr : &arr_dim, 0);  // U+25B8
+    int x = RX + 3 + (i % 2) * 38, y = RY + 3 + (i / 2) * 32;
+    pk_rect(x, y, 36, 30, PK_FACE);
+    pk_tile(x, y, k_cats[i].icon, k_cats[i].name, i == s_cat, i == s_cat && s_pane == 0);
+}
+
+static void arrow(u8 icon, int x, int y, bool live)
+{
+    u8 c = live ? PK_TITLE : PK_BEV, m[4] = { c, c, c, c };
+    pk_icon_map(icon, x, y + 1, m);
+}
+
+static void draw_item(int i)
+{
+    int y = ITEM_Y(i);
+    bool focus = s_pane == 1 && i == s_item;
+    pk_rect(PX + 3, y - 2, PW - 6, 14, focus ? PK_SKY : PK_FACE);
+    int right = PX + PW - 6;
+    if (s_m5 && s_cat == CAT_AGENT) {
+        pk_text(PX + 7, y, k_m5_lab[i], FONT_G7, PK_INK, PW - 40);
+        pk_toggle(PX + PW - 28, y, s_m5_val[i]);
+        return;
     }
+    const Item *it = &k_cats[s_cat].items[i];
+    u8 v = *var_ptr(it->var);
+    int vw = 0;
+    switch (it->type) {
+    case T_TOGGLE: {
+        bool on = v == 0;   // hints / motion: 0 = on / full
+        pk_toggle(PX + PW - 28, y, on);
+        vw = 26;
+        break;
+    }
+    case T_CYCLE: {
+        const char *vs = S((StrId)(it->val0 + v));
+        int w = text_width(vs, FONT_G7);
+        int ax = right - 4;
+        if (focus) arrow(PK_ICON_ARROW_R, ax - 2, y, v + 1 < it->count);
+        pk_text_r(ax - 1, y, vs, FONT_G7, focus ? PK_TITLE : PK_DARK);
+        if (focus) arrow(PK_ICON_ARROW_L, ax - w - 8, y, v > 0);
+        vw = w + 14;
+        break;
+    }
+    case T_ACTION:
+        arrow(PK_ICON_ARROW_R, right - 6, y, true);
+        vw = 8 + pk_text_r(right - 5, y, S(it->val0), FONT_G7, focus ? PK_TITLE : PK_DARK);
+        break;
+    case T_INFO: {
+        const char *t = it->count ? S(link_state() == LBA_ST_SESSION ? STR_VAL_LINK_ON : STR_VAL_LINK_OFF) : (g_title[0] ? g_title : "-");
+        int w = text_width(t, FONT_G7);
+        if (w > 80) w = 80;
+        pk_text(right - w, y, t, FONT_G7, PK_DARK, 80);
+        vw = w;
+        break;
+    }
+    default: break;
+    }
+    pk_text(PX + 7, y, S(it->label), FONT_G7, PK_INK, PW - 18 - vw);
 }
 
 static void draw_desc(void)
 {
-    static const TextStyle d = { FONT_G9, PAL_INK_DIM, 0, 0 };
-    ui_input_field();
-    StrId id = k_items[s_focus].desc;
-    if (id != STR_COUNT) text_draw(CANVAS_FIXED, UI_TEXT_X, UI_INPUT_Y, S(id), &d, UI_TEXT_W);
+    int y = RY + 100;
+    pk_rect(PX + 3, y, PW - 6, 20, PK_FACE);
+    if (s_m5 && s_cat == CAT_AGENT) return;
+    StrId id = STR_COUNT;
+    if (s_pane == 1) id = k_cats[s_cat].items[s_item].desc;
+    if (s_cat == CAT_AGENT) id = STR_SETTINGS_DESC_AGENT_M5;
+    if (id == STR_COUNT) return;
+    TextStyle d = { FONT_G7, PK_DARK, 0, 0 };
+    const char *t = S(id);
+    u32 n = 0; while (t[n]) n++;
+    text_draw_wrapped(CANVAS_FIXED, PX + 7, y, PW - 12, 20, (const u8 *)t, n, &d);
 }
+
+static void draw_panel(void)
+{
+    pk_bevel(PX, PY, PW, PH, false);
+    pk_text_bold(PX + 6, RY + 6, k_cats[s_cat].name, FONT_G9, PK_INK);
+    u8 m[4] = { PK_TITLE, PK_RED, PK_GREEN, PK_TITLE };
+    pk_icon_map(k_cats[s_cat].icon, PX + PW - 14, RY + 8, m);
+    pk_rect(PX + 4, RY + 19, PW - 8, 1, PK_BEV);
+    for (int i = 0; i < cat_items(); i++) draw_item(i);
+    if (s_m5 && s_cat == CAT_AGENT) {
+        static const char *const k_note[3] = {
+            "\353\206\222\354\235\200 \354\234\204\355\227\230\354\235\200 R \352\270\270\352\262\214 \353\210\214\353\237\254 \355\231\225\354\240\225",
+            "High risk: hold R to confirm", "\351\253\230\343\203\252\343\202\271\343\202\257\343\201\257R\351\225\267\346\212\274\343\201\227\343\201\247\347\242\272\345\256\232" };
+        pk_text(PX + 7, RY + 88, "Risk", FONT_G7, PK_DARK, 0);
+        static const char *const k_risk[3] = { "LOW", "MID", "HIGH" };
+        static const u8 k_col[3] = { PK_GREEN, PK_AMBER, PK_RED };
+        for (int i = 0; i < 3; i++) {
+            int x = PX + 34 + i * 34;
+            pk_rect(x, RY + 88, 30, 10, k_col[i]);
+            pk_frame(x, RY + 88, 30, 10, PK_INK);
+            pk_text_c(x + 15, RY + 88, k_risk[i], FONT_G7, i == 1 ? PK_INK : PK_WHITE);
+        }
+        pk_text(PX + 7, RY + 104, k_note[g_set.lang < 3 ? g_set.lang : 1], FONT_G7, PK_DARK, PW - 10);
+    } else {
+        draw_desc();
+    }
+}
+
+static void draw_hint(void) { pk_taskbar(S(s_pane ? STR_HINT_SETTINGS_ITEMS : STR_HINT_SETTINGS), 0); }
 
 static void draw_all(void)
 {
     ui_clear_fixed();
-    ui_status(S(STR_SETTINGS_TITLE), 0);
-    pk_rect(0, ROW_Y(IT_COUNT), 240, UI_RULE_Y - ROW_Y(IT_COUNT), PK_WHITE);
-    for (u32 i = 0; i < IT_COUNT; i++) draw_row(i);
-    ui_rule_and_hint(STR_HINT_SETTINGS);
-    draw_desc();
+    pk_window(0, 0, 240, 146, S(STR_SETTINGS_TITLE), PK_ICON_GEAR);
+    for (int i = 0; i < CAT_COUNT; i++) draw_tile(i);
+    draw_panel();
+    draw_hint();
 }
 
 void settings_enter(u8 return_scene)
 {
     g_regs.dispcnt &= (u16)~DCNT_BG0;
     oam_shadow_reset();
-    s_focus = 0;
-    if (return_scene == SCENE_BOOT || return_scene == SCENE_CHAT) s_return = return_scene;
+    s_item = 0;
+    if (return_scene == SCENE_BOOT || return_scene == SCENE_CHAT) { s_return = return_scene; s_cat = 0; s_pane = 0; }
     else if (s_return == SCENE_NONE) s_return = SCENE_BOOT;
     draw_all();
 }
 
-static void change(u32 i, int d)
+void settings_preview_m5(bool on)
 {
-    u8 *pv = item_value(i);
-    int v = *pv + d;
-    if (v < 0 || v >= k_items[i].count) return;
-    switch (i) {
-    case IT_SIZE:  app_set_cut((u8)v); break;
-    case IT_LANG:  app_set_lang((u8)v); draw_all(); return;
-    case IT_THEME: app_set_theme((u8)v, g_set.gamma); break;
-    case IT_GAMMA: app_set_theme(g_set.theme, (u8)v); break;
-    case IT_SPEED: app_set_speed((u8)v); break;
-    default:       *pv = (u8)v; break;
+    s_m5 = on;
+    if (on) { s_cat = CAT_AGENT; s_pane = 1; s_item = 1; }
+    if (app_scene() == SCENE_SETTINGS) draw_all();
+}
+
+static void change(int d, bool wrap)
+{
+    if (s_m5 && s_cat == CAT_AGENT) { s_m5_val[s_item] ^= 1; draw_item(s_item); return; }
+    const Item *it = &k_cats[s_cat].items[s_item];
+    u8 *pv = var_ptr(it->var);
+    int v;
+    if (it->type == T_TOGGLE) v = *pv ? 0 : 1;
+    else if (it->type == T_CYCLE) {
+        v = *pv + d;
+        if (wrap) v = (v + it->count) % it->count;
+        if (v < 0 || v >= it->count) return;
+    } else return;
+    switch (it->var) {
+    case V_SIZE:  app_set_cut((u8)v); break;
+    case V_LANG:  app_set_lang((u8)v); draw_all(); return;
+    case V_THEME: app_set_theme((u8)v, g_set.gamma); break;
+    case V_GAMMA: app_set_theme(g_set.theme, (u8)v); break;
+    case V_SPEED: app_set_speed((u8)v); break;
+    default:      *pv = (u8)v; break;
     }
-    draw_row(i);
+    draw_item(s_item);
+}
+
+static void set_pane(u8 p)
+{
+    s_pane = p;
+    draw_tile(s_cat);
+    for (int i = 0; i < cat_items(); i++) draw_item(i);
+    draw_desc();
+    draw_hint();
 }
 
 void settings_update(void)
 {
-    u16 rep = key_repeat() | key_hit();
+    u16 rep = key_repeat() | key_hit(), hit = key_hit();
+    if (s_pane == 0) {
+        int c = s_cat;
+        if (rep & KEY_UP) c = (c + CAT_COUNT - 2) % CAT_COUNT;
+        if (rep & KEY_DOWN) c = (c + 2) % CAT_COUNT;
+        if ((rep & KEY_LEFT) && (c & 1)) c--;
+        if ((hit & KEY_RIGHT) && (c & 1)) { s_item = 0; set_pane(1); return; }
+        if ((rep & KEY_RIGHT) && !(c & 1)) c++;
+        if (c != s_cat) {
+            int old = s_cat;
+            s_cat = (u8)c; s_item = 0;
+            draw_tile(old); draw_tile(s_cat);
+            draw_panel();
+        }
+        if (hit & KEY_A) { s_item = 0; set_pane(1); return; }
+        if (hit & KEY_B) app_set_scene(s_return);
+        return;
+    }
+    int n = cat_items();
     if (rep & (KEY_UP | KEY_DOWN)) {
-        u32 old = s_focus;
-        s_focus = (rep & KEY_UP) ? (u8)((s_focus + IT_COUNT - 1) % IT_COUNT) : (u8)((s_focus + 1) % IT_COUNT);
-        draw_row(old);
-        draw_row(s_focus);
+        int old = s_item;
+        s_item = (rep & KEY_UP) ? (u8)((s_item + n - 1) % n) : (u8)((s_item + 1) % n);
+        draw_item(old);
+        draw_item(s_item);
         draw_desc();
     }
-    if (s_focus == IT_LINK_TEST && (key_hit() & (KEY_A | KEY_RIGHT))) { app_set_scene(SCENE_LINK_TEST); return; }
-    if (rep & KEY_LEFT) change(s_focus, -1);
-    else if (rep & KEY_RIGHT) change(s_focus, +1);
-    if (key_hit() & KEY_B) app_set_scene(s_return);
+    const Item *it = &k_cats[s_cat].items[s_item];
+    bool m5 = s_m5 && s_cat == CAT_AGENT;
+    if (!m5 && it->type == T_ACTION && (hit & (KEY_A | KEY_RIGHT))) { app_set_scene(it->arg); return; }
+    if (hit & KEY_A) change(+1, true);
+    else if (rep & KEY_LEFT) change(-1, false);
+    else if (rep & KEY_RIGHT) change(+1, false);
+    if (hit & KEY_B) set_pane(0);
 }

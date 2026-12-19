@@ -17,7 +17,7 @@ void app_set_title(const u8 *utf8, u32 len)
     }
     for (u32 i = 0; i < len; i++) g_title[i] = (char)utf8[i];
     g_title[len] = 0;
-    if (s_scene == SCENE_CHAT) ui_status(S(STR_STATUS_CHAT), g_title);
+    if (s_scene == SCENE_CHAT) chat_redraw_title();
 }
 
 void app_set_theme(u8 theme, u8 gamma)
@@ -55,6 +55,30 @@ void app_set_lang(u8 lang)
 
 u8 app_scene(void) { return s_scene; }
 
+// Screen switches repaint up to 600 FIXED tiles (5 VBlanks at COMMIT_TILES_MAX). Instead of
+// showing the half-committed canvas, darken the whole display (BLDY 16) until the dirty
+// tiles are gone, at most HIDE_MAX_F frames.
+#define HIDE_MAX_F 10
+static u8 s_hide;
+void app_hide_until_drawn(void)
+{
+    s_hide = HIDE_MAX_F;
+    g_regs.bldcnt = BLD_BUILD(BLD_ALL | BLD_BACKDROP, 0, 3);   // brightness decrease, every layer + backdrop
+    g_regs.bldy = 16;
+}
+
+static void hide_update(void)
+{
+    if (!s_hide) return;
+    if (canvas_dirty_count() == 0 || --s_hide == 0) {
+        s_hide = 0;
+        g_regs.bldcnt = 0;
+        g_regs.bldy = 0;
+        return;
+    }
+    TC_SET(busy, 1);
+}
+
 // Incoming LBA-Link app packets (link/session.c → here).
 void link_app_on_packet(u8 type, const u8 *p, u16 len)
 {
@@ -66,6 +90,7 @@ void link_app_on_packet(u8 type, const u8 *p, u16 len)
 void app_set_scene(u8 scene)
 {
     u8 prev = s_scene;
+    if (scene != SCENE_TEXT_PAGE) app_hide_until_drawn();
     s_scene = scene;
     TC_SET(scene, scene);
     switch (scene) {
@@ -111,4 +136,5 @@ void app_update(void)
     case SCENE_MODELS:   models_update(); break;
     default: break;
     }
+    hide_update();
 }

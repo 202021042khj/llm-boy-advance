@@ -190,7 +190,8 @@ static void send_hello(void)
     if (s_host_session) p[9] |= 0x08;           // resume state present
     p[10] = (u8)LBA_ROM_MAX_RX_PAYLOAD; p[11] = (u8)(LBA_ROM_MAX_RX_PAYLOAD >> 8);
     p[12] = (u8)LBA_ROM_RX_WINDOW; p[13] = (u8)(LBA_ROM_RX_WINDOW >> 8);
-    p[14] = 222; p[16] = 12; p[17] = 10; p[18] = 37; p[19] = 22; p[20] = 6; p[21] = 10;
+    p[14] = 198;   // chat text_px (design pass 2 bubbles, chatlog.c CHAT_TEXT_PX)
+    p[16] = 12; p[17] = 10; p[18] = 37; p[19] = 22; p[20] = 6; p[21] = 10;
     p[22] = 38; p[23] = 13; p[24] = 11; p[25] = s_font_id;
     p[30] = 0xFF; p[31] = 0x3F; p[32] = 0x07;   // scripts 0x00073FFF
     p[34] = s_ui_lang;
@@ -342,7 +343,7 @@ void link_set_caps(u8 font_id, u8 ui_lang)
     if (s_state != LBA_ST_SESSION) return;   // next HELLO carries it
     u8 c[26];
     for (u32 i = 0; i < sizeof c; i++) c[i] = 0;
-    c[0] = 222; c[2] = 12; c[3] = 10; c[11] = font_id; c[20] = ui_lang; c[21] = 0x0F;
+    c[0] = 198; c[2] = 12; c[3] = 10; c[11] = font_id; c[20] = ui_lang; c[21] = 0x0F;
     pk_send(LBA_T_CAPS_UPDATE, c, sizeof c);
 }
 bool link_can_send(void) { return s_state == LBA_ST_SESSION && pk_can_send(); }

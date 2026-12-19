@@ -80,6 +80,11 @@ static u8 run(u8 cmd, u32 a0, u32 a1, const u8 *pl, u32 len)
         if (a0 > 0xFF) return MB_ST_BAD_ARG;
         link_app_on_packet((u8)a0, pl, (u16)len);
         return MB_ST_OK;
+    case MB_CMD_PREVIEW:
+        if (a0 > 2) return MB_ST_BAD_ARG;
+        if (a0 == 2) { if (app_scene() != SCENE_CHAT) return MB_ST_WRONG_SCENE; chat_preview_m5(); }
+        else settings_preview_m5(a0 == 1);
+        return MB_ST_OK;
     default:
         return MB_ST_UNKNOWN_CMD;
     }

@@ -8,7 +8,7 @@
 set -uo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 out="$repo/tests/t7/out"; mkdir -p "$out"
-KEYS_LT="60:SELECT;90:DOWN*9;230:A"
+KEYS_LT="60:SELECT;90:DOWN*2;160:A;230:A"   # Settings: Model→Theme→Link tile, A items, A Link test
 cfg() { # cfg <name> -> sets P (profile), S (seconds), K (keys)
   K="$KEYS_LT"
   case "$1" in
