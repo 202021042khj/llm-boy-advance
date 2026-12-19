@@ -6,7 +6,12 @@ import { SioPump } from "./link/pump";
 import { H, SioRings } from "./link/sio-rings";
 
 interface Emu {
-  FS: { writeFile(p: string, d: Uint8Array): void };
+  FS: {
+    writeFile(p: string, d: Uint8Array): void;
+    readdir(p: string): string[];
+    unlink(p: string): void;
+  };
+  setCoreSettings(s: { autoSaveStateEnable?: boolean; restoreAutoSaveStateOnLoad?: boolean }): void;
   FSInit(): Promise<void>;
   filePaths(): { gamePath: string };
   loadGame(path: string): boolean;
@@ -133,6 +138,22 @@ async function boot() {
   const rom = new Uint8Array(await invoke<ArrayBuffer>("load_rom"));
   const romPath = `${emu.filePaths().gamePath}/llm-boy-advance.gba`;
   emu.FS.writeFile(romPath, rom);
+  // mGBA-wasm defaults to periodic auto save states (IndexedDB, /autosave) restored on every
+  // loadGame. That silently resumed the ROM mid-session from the previous run (old epoch,
+  // old host_session, queued chat) against a freshly started host. The cartridge's own SRAM
+  // is the only persistence the device has (spec: offline queue, epoch boot counter).
+  emu.setCoreSettings({ autoSaveStateEnable: false, restoreAutoSaveStateOnLoad: false });
+  const cfg0 = await invoke<{ sioProfile: string; keys: string }>("startup_config");
+  const q0 = new URLSearchParams(location.search);
+  const testKeys = q0.get("keys") ?? cfg0.keys;
+  // Test runs (LBA_KEYS / ?keys) start from a defined state: no save state, no SRAM (.sav).
+  const clearDir = (dir: string) => {
+    try {
+      for (const f of emu.FS.readdir(dir)) if (f !== "." && f !== "..") try { emu.FS.unlink(`${dir}/${f}`); } catch { /* dir */ }
+    } catch { /* missing */ }
+  };
+  clearDir("/autosave");
+  if (testKeys) { clearDir("/data/states"); clearDir("/data/saves"); }
   emu.toggleInput(false); // keyboard handled here (input.ts), not by SDL
   if (!emu.loadGame(romPath)) throw new Error("loadGame failed");
   const input = new Input(emu);
@@ -145,9 +166,7 @@ async function boot() {
   const rings = new SioRings(emu.HEAPU32, emu._llmSioAttach());
   const pump = new SioPump(rings);
   pump.start();
-  const cfg0 = await invoke<{ sioProfile: string; keys: string }>("startup_config");
-  const q0 = new URLSearchParams(location.search);
-  runTestHooks(emu, rings, pump, q0.get("profile") ?? cfg0.sioProfile, q0.get("keys") ?? cfg0.keys);
+  runTestHooks(emu, rings, pump, q0.get("profile") ?? cfg0.sioProfile, testKeys);
   const bootMs = Math.round(performance.now() - t0);
 
   // Link LED (spec §7.1): error > data (rx/tx moved since last check, 15 Hz throttle) > off.

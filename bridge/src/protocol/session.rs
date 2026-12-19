@@ -377,7 +377,11 @@ impl HostLink {
             }
             LT_SYNC => {
                 self.stats.sync_rx += 1;
-                if c == 0 {
+                // Outside a session (fresh host, or a ROM still in an old session after the
+                // host restarted) SYNC is not answered: the ROM's RESYNC then fails, goes
+                // LINK_LOST -> NO_DEVICE and re-HELLOs. Answering it let the ROM "recover"
+                // into a session the host does not have, and it never re-HELLOed.
+                if c == 0 && self.in_session() {
                     let nonce = u16::from_le_bytes([a, b]);
                     let fresh = match self.last_sync_nonce {
                         Some((n, t)) => n != nonce || self.ticks.wrapping_sub(t) > 10,
@@ -409,6 +413,16 @@ impl HostLink {
                 up >= 0 && ahead <= ROM_RX_WINDOW as i16
             }
         };
+        if !ok_ack && self.peer_limit.is_none() && self.unacked.is_empty() {
+            // First STATUS after HELLO, nothing of this session sent yet: an ack we cannot
+            // place belongs to the previous session (a ROM in HELLO_WAIT after unplug still
+            // reports its old ack). Take the credit only. Rejecting it left the host with no
+            // credit for HELLO_ACK and the ROM re-HELLOed forever (T7 unplug).
+            self.stats.status_applied += 1;
+            self.data_sent_total = limit.wrapping_sub(ROM_RX_WINDOW);
+            self.peer_limit = Some(limit);
+            return;
+        }
         if !ok_ack && ok_lim && ack != self.peer_ack && self.restore_acked(ack) {
             return;
         }

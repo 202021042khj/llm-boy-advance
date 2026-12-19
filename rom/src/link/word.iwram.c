@@ -133,6 +133,14 @@ static inline bool should_continue(void)
 static void try_start(void)
 {
     if (spi_busy()) { g_lw.overlap++; return; }
+    // 8 x 0xFFFFFFFF in a session: stop clocking until link_update enters NO_DEVICE, so
+    // detection is exactly LBA_T_NODEV_WORDS words (§8.3.7) and not "8 + whatever the ISR
+    // clocked before the main loop ran" (T7 unplug saw 9).
+    if (g_lw.clk_mode == LW_CLK_RUN && g_lw.ff_run >= LBA_T_NODEV_WORDS) {
+        g_lw.probe_burst = 0;
+        g_lw.chain_active = 0;
+        return;
+    }
     bool force = g_lw.probe_burst != 0;
     if (!force && !spi_si_ready()) {
         if (++g_lw.si_retries > LBA_SI_RETRY_MAX) {

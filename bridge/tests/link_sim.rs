@@ -105,3 +105,20 @@ fn si_profiles_no_overlap() {
         assert_eq!(h.ls().pkts_rx as usize >= 30, true);
     }
 }
+
+/// Host restarted while the ROM stays in SESSION (T7 run-to-run failure: the ROM was resumed
+/// from an old state against a fresh host). The fresh host must not answer SYNC, so the ROM
+/// goes LINK_LOST -> NO_DEVICE -> re-HELLO and a new session is established.
+#[test]
+fn host_restart_rom_rehellos() {
+    let mut h = Harness::new(21);
+    h.run_until(200, |h| h.state() == ST_SESSION).expect("session");
+    h.run(30);
+    h.drv = lba_bridge::driver::LinkDriver::new(lba_bridge::transport::mock::MockTransport::default());
+    let s0 = h.ls().sessions;
+    // a packet so the ROM notices the missing acks (RTO -> RESYNC)
+    assert!(h.sim.send(T_ECHO_REQ, b"\x01\x00\x00\x00\x01hello"));
+    let t = h.run_until(1500, |h| h.ls().sessions > s0 && h.state() == ST_SESSION);
+    println!("re-session after {t:?} frames: {:?}", h.ls());
+    assert!(t.is_some(), "ROM never re-HELLOed after host restart");
+}

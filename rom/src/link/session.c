@@ -290,6 +290,8 @@ void link_update(void)
     case LBA_ST_NO_DEVICE:
         if (g_lw.valid_seen && g_lw.ff_run == 0) {
             g_lw.rx_have = 0;                   // fresh WSEQ history for the new peer
+            pk_reset_session();                 // §8.6.2: STATUS in HELLO_WAIT carries ack 0,
+                                                // not the old session's ack (host rejected it)
             s_hello_sent = 0;
             ss_set_state(LBA_ST_HELLO_WAIT);
         }

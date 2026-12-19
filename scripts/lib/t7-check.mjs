@@ -71,7 +71,11 @@ for (const n of names) {
     case "unplug":
       ck("NO_DEVICE entered once", ls.nodevEnter === 1, ls.nodevEnter);
       ck("NO_DEVICE after exactly 8 x 0xFFFFFFFF", ls.nodevWords === 8, ls.nodevWords);
-      ck("re-HELLO -> 2nd session", ls.sessions === 2 && host.sessions === 2, `${ls.sessions}/${host.sessions}`);
+      // §8.6: same epoch = reconnect of the same ROM run -> the host resumes its existing
+      // session (same host_session), so HostLink.sessions stays 1 by design. Judge the host by
+      // HELLOs answered and the app's new/resumed split instead.
+      ck("re-HELLO -> 2nd session", ls.sessions === 2 && host.hellos === 2 && app.sessionsNew === 1 && app.sessionsResumed === 1,
+        `rom ${ls.sessions} host hellos ${host.hellos} new ${app.sessionsNew} resumed ${app.sessionsResumed}`);
       ck("same epoch resumed", app.lastResumed === true && app.sessionsResumed === 1 && app.lastEpoch === ls.epoch, `resumed ${app.lastResumed} epoch ${app.lastEpoch} vs ${ls.epoch}`);
       ck("offline message queued", r.chatQueued === 1, r.chatQueued);
       ck("queued message accepted exactly once", app.accepted.length === 1 && new Set(app.accepted).size === 1 && ls.oqCount === 0 && ls.oqAccepted === 1,
@@ -80,7 +84,13 @@ for (const n of names) {
     case "host-stall":
       ck("pump stalled (count > 0)", d.pump.stalls.count > 0, JSON.stringify(d.pump.stalls));
       ck("no LINK_LOST on ROM (T_SILENT not hit)", ls.linkLost === 0 && ls.nodevEnter === 0, `${ls.linkLost}/${ls.nodevEnter}`);
-      ck("no state change after SESSION", ls.stateChanges === 2, ls.stateChanges);
+      // Spec §8.5.6/§8.5.8: ROM T_RTO 20 f, 5 in a row -> RESYNC (~1.7 s). The profile stalls
+      // the pump 0.5-3 s, so a stall > 1.7 s with packets in flight must RESYNC by spec. The
+      // M2 criterion 4 bar is "link not broken, resumes": RESYNC recovered every time, still
+      // the same session, no LINK_LOST (T_SILENT 300 f), and nothing else changed state.
+      ck("every RESYNC recovered, same session", ls.resyncs === ls.resyncOk && ls.sessions === 1 && host.sessions === 1,
+        `resync ${ls.resyncOk}/${ls.resyncs} sessions ${ls.sessions}/${host.sessions}`);
+      ck("no other state change (2 + 2 per RESYNC)", ls.stateChanges === 2 + 2 * ls.resyncs, `${ls.stateChanges} (resyncs ${ls.resyncs})`);
       ck("both link test runs done", r.runs >= 2, r.runs);
       break;
   }

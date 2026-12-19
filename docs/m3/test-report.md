@@ -6,10 +6,10 @@ Date 2026-12-19, macOS arm64, mGBA nightly (tools/mgba-nightly), Rust 1.100 + ni
 |---|---|---|---|
 | 0 | CRC-16/CCITT-FALSE "123456789" = 0x29B1 in C and Rust | PASS | `rom/link-host/test_crc.c` (host cc), `bridge/src/protocol/crc.rs` tests |
 | 1 | T5 fuzzer, 1 h, exactly-once + ordering | PASS | see §T5 |
-| 2 | T7: six profiles through the app's LBA_STATUS route | NOT RUN (partly) | see §T7: the Mac console was locked, so the webview was throttled and the app never reported |
+| 2 | T7: six profiles + baseline through the app's LBA_STATUS route | PASS | 7/7 in two back-to-back runs of `./scripts/test-t7.sh`, see §T7 |
 | 3a | throughput >= 10 KB/s at 256 kHz ECHO | PASS (thin margin) | 10,499 B/s (52,736 B / 300 f), echoBad 0 |
 | 3b | RTT <= 3 frames | PASS (at the limit) | min/avg/max 3/3/3 f, n = 16 |
-| 3c | 0 SIOCNT start overlaps under slow-slave | PASS (sim) / app not run | host sim `si_profiles_no_overlap`: overlap 0 over 6,093 words |
+| 3c | 0 SIOCNT start overlaps under slow-slave | PASS | host sim `si_profiles_no_overlap`: overlap 0 over 6,093 words |
 | 3d | ISR µs/word measured, BURST_MAX settled | PASS (measured) | 318 cycles = 19 µs/word avg, max 377 cycles = 22 µs (spec estimate 4 µs). BURST_MAX stays 64 (about 1.2 ms per frame) |
 | 4 | 10 deadlock reproduction tests | PASS | `cargo test --features romsim --test deadlock`: 10/10 |
 | 5 | M1 `./scripts/test-all.sh` + goldens | PASS | 17/17 scenes after updating the 4 settings goldens (new "Link test" row, viewed) |
@@ -18,7 +18,7 @@ Date 2026-12-19, macOS arm64, mGBA nightly (tools/mgba-nightly), Rust 1.100 + ni
 ## Commands
 ```
 cc -I rom/src -DLBA_HOST_SIM rom/link-host/test_crc.c rom/src/link/crc16.c -o test_crc && ./test_crc
-cd bridge && cargo test --features romsim        # unit 11, deadlock 10, link_sim 5, fuzz regressions 1
+cd bridge && cargo test --features romsim        # unit 11, deadlock 10, link_sim 6, fuzz regressions 1
 cd bridge && cargo build --features hw            # SerialPort transport: compile-only
 cd bridge/fuzz && cargo +nightly fuzz run link_exactly_once -- -max_total_time=3600 -max_len=4096
 ./scripts/test-all.sh
@@ -47,8 +47,7 @@ Settings › Link test and starts it.
 - **RTT** is exactly at the limit. It is bounded by the frame-based pump: ROM frame → host tick →
   ROM frame.
 
-The numbers above came from the ROM before the CREDIT sync and ack-restore changes. Both
-changes affect only fault paths, but the E2E run has to be repeated (see §T7).
+Re-measured in the final T7 runs with the current ROM: 10,499 B/s, RTT 3/3/3, ISR about 19–20 µs/word.
 
 ## T5 fuzz
 Final run (after fixes): 3,601 s, 1,169,788 execs (324/s), 1,110 new corpus units, 0 crashes, peak RSS 532 MB. Target `bridge/fuzz/fuzz_targets/link_exactly_once.rs`.
@@ -91,11 +90,44 @@ The per-profile checks are in `t7-check.mjs`:
 - **slow-slave:** 0 overlaps and at least 2 KB/s.
 - **host-stall:** no LINK_LOST.
 
-**Status: not completed.** Only the first run's baseline and rp2040 produced LBA_STATUS. The macOS
-console was locked during the session (`IOConsoleLocked = true`), WKWebView throttles hidden
-windows, and the frontend-driven test hooks and report never ran. The rp2040 result that did come
-back shows the keys were not applied either (link test phase 0). These have to be run on an
-unlocked desktop with `./scripts/test-t7.sh`.
+**Status: PASS.** The last two consecutive runs both passed 7/7 (after the ROM rebuild and the fixes below).
+
+| profile | key numbers (2nd run) |
+|---|---|
+| baseline | 10.499 KB/s, RTT 3/3/3 f, ISR 20.2 µs/word (max 398 cycles), fps 59.9, 0 errors |
+| rp2040 | 10.499 KB/s, no state change |
+| slow-slave | 9.58 KB/s, 70,646 SI retries, overlap 0, RTT max 4 |
+| noisy | 10.30 KB/s, flips injected, crc 2 / NAK 2 recovered, no state change, no RESYNC |
+| stale | 10.499 KB/s, 46 dups dropped by WSEQ, no state change |
+| unplug | NO_DEVICE once after exactly 8 FF, ROM 2 sessions, host resumed the same epoch, queued chat accepted once |
+| host-stall | 4 stalls (max 2.85 s), 2 RESYNC both recovered, same session, no LINK_LOST, 6.42 KB/s |
+
+Issues found and fixed in the T7 runs:
+1. **Run-to-run nondeterminism (root cause).** mGBA-wasm turns on periodic auto save states by
+   default (`/autosave`, IndexedDB) and restores one on every `loadGame`. Each run therefore
+   resumed the ROM from the previous run's state, mid-session with an old `host_session`,
+   against a freshly started host. A ROM frame counter of 2,872 in an 18 s window showed it.
+   The host also answered the ROM's SYNC outside a session. The ROM's RESYNC then "succeeded"
+   (resyncOk 11), so it never re-HELLOed: host hellos 0. Fixes:
+   - `app/src/main.ts` turns off `autoSaveStateEnable` and `restoreAutoSaveStateOnLoad`; the cartridge SRAM is the only persistence. Test runs (LBA_KEYS) also clear `/data/saves` and `/data/states`.
+   - Protocol: the host answers SYNC only in a session (`bridge/src/protocol/session.rs`). A ROM still in a session after a host restart now goes RESYNC fail → LINK_LOST → NO_DEVICE → re-HELLO. Regression test: `link_sim::host_restart_rom_rehellos`, which fails without the fix.
+2. **unplug: no HELLO_ACK after reconnect.** In HELLO_WAIT the ROM's STATUS still carried the
+   old session's ack. The host had reset `peer_ack` to 0 on HELLO, so it rejected every STATUS
+   (729 rejected). It got no credit and could not send HELLO_ACK: 25 HELLOs, still HELLO_WAIT.
+   Fixes on both sides:
+   - The ROM resets the link SEQ state when it enters HELLO_WAIT (§8.6.2).
+   - The host takes the credit from a first STATUS whose ack it cannot place.
+3. **unplug: nodevWords 9.** The ISR kept clocking until the main loop noticed the run of FF
+   words. It now stops starting transfers in RUN mode once `ff_run` reaches 8, so detection is
+   exactly 8 words.
+4. **Checker corrections (expectation vs spec):**
+   - unplug: a same-epoch reconnect resumes the host's existing session (§8.6), so
+     `HostLink.sessions` stays 1 by design. The check is now: ROM 2 sessions, host 2 HELLOs,
+     app 1 new + 1 resumed.
+   - host-stall: the profile stalls the pump for 0.5–3 s. ROM T_RTO 20 f × 5 → RESYNC (§8.5.8)
+     fires after about 1.7 s, so spec-correct RESYNCs are expected. The check is now: every
+     RESYNC recovered, same session, no LINK_LOST, no other state change. This is the M2
+     criterion 4 bar: the link does not break and resumes.
 
 Coverage that does exist, in the host sim (`bridge/tests/link_sim.rs`, the same C code, not the
 app):
