@@ -55,6 +55,43 @@ void app_set_lang(u8 lang)
 
 u8 app_scene(void) { return s_scene; }
 
+// ---------------------------------------------------------------- SRAM settings (M6)
+// SRAM 0x1000: "LBAS" ver len [AppSettings bytes] crc8. The offline queue owns 0x000-0x7FF
+// (link/session.c). 8-bit accesses only (cart bus).
+#define SET_SRAM_OFF 0x1000u
+#define SET_VER      1u
+#ifdef LBA_HOST_SIM
+#define SET_SRAM ((volatile u8 *)0)
+#else
+#define SET_SRAM ((volatile u8 *)0x0E000000)
+#endif
+static u8 crc8(const u8 *p, u32 n) { u8 c = 0xA5; for (u32 i = 0; i < n; i++) { c ^= p[i]; for (int k = 0; k < 8; k++) c = (u8)((c & 0x80) ? (c << 1) ^ 0x07 : c << 1); } return c; }
+void app_settings_save(void)
+{
+    u8 b[8 + sizeof(AppSettings)];
+    const u8 *src = (const u8 *)&g_set;
+    b[0] = 'L'; b[1] = 'B'; b[2] = 'A'; b[3] = 'S'; b[4] = SET_VER; b[5] = sizeof(AppSettings);
+    for (u32 i = 0; i < sizeof(AppSettings); i++) b[6 + i] = src[i];
+    b[6 + sizeof(AppSettings)] = crc8(b + 6, sizeof(AppSettings));
+    volatile u8 *s = SET_SRAM + SET_SRAM_OFF;
+    for (u32 i = 0; i < 7 + sizeof(AppSettings); i++) s[i] = b[i];
+}
+__attribute__((unused)) static bool settings_load(void)
+{
+    volatile u8 *s = SET_SRAM + SET_SRAM_OFF;
+    u8 b[8 + sizeof(AppSettings)];
+    for (u32 i = 0; i < 7 + sizeof(AppSettings); i++) b[i] = s[i];
+    if (b[0] != 'L' || b[1] != 'B' || b[2] != 'A' || b[3] != 'S' || b[4] != SET_VER || b[5] != sizeof(AppSettings)) return false;
+    if (crc8(b + 6, sizeof(AppSettings)) != b[6 + sizeof(AppSettings)]) return false;
+    AppSettings t; u8 *d = (u8 *)&t;
+    for (u32 i = 0; i < sizeof(AppSettings); i++) d[i] = b[6 + i];
+    if (t.lang >= UI_LANG_COUNT || t.cut >= FONT_BODY_CUT_COUNT || t.theme >= THEME_COUNT || t.kb_start > 2) return false;
+    g_set.lang = t.lang; g_set.lang_set = t.lang_set; g_set.cut = t.cut; g_set.kb_start = t.kb_start;
+    g_set.motion = t.motion; g_set.sound = t.sound; g_set.hints = t.hints; g_set.speed = t.speed;
+    app_set_theme(t.theme, t.gamma);
+    return true;
+}
+
 // Screen switches repaint up to 600 FIXED tiles (5 VBlanks at COMMIT_TILES_MAX). Instead of
 // showing the half-committed canvas, darken the whole display (BLDY 16) until the dirty
 // tiles are gone, at most HIDE_MAX_F frames.
@@ -83,6 +120,12 @@ static void hide_update(void)
 void link_app_on_packet(u8 type, const u8 *p, u16 len)
 {
     if (type == LBA_T_ECHO_RSP) { linktest_on_packet(type, p, len); return; }
+    if (type == LBA_T_CAPS_ACK) {
+        // M6: + ime_ja, ui_lang_hint. First boot shows en until the hint arrives (spec §5.11).
+        if (len >= 3) g_ime_ja = p[2];
+        if (len >= 4 && !g_set.lang_set && p[3] < UI_LANG_COUNT) { g_set.lang_set = 1; app_set_lang(p[3]); app_settings_save(); }
+        return;
+    }
     if (type >= LBA_T_MODEL_LIST_REQ && type <= LBA_T_MODEL_RESCAN) { models_on_packet(type, p, len); return; }
     chat_on_packet(type, p, len);
 }
@@ -114,6 +157,9 @@ void app_init(void)
     g_set.approvals = 0;
     app_set_theme(THEME_POCKET, GAMMA_EMULATOR);
     app_set_speed(0);
+#ifndef TEST_MAILBOX
+    if (settings_load()) app_set_speed(g_set.speed);   // goldens always start from the defaults
+#endif
 #ifdef TEST_MAILBOX
     static const char k_title[] = "qwen2.5-coder:7b";   // golden fixtures
 #else

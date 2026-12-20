@@ -1,5 +1,5 @@
 -- M4 OSK typing (design pass 2 layout): 두벌식 ㅎ ㅏ ㄴ ㄱ ㅡ ㄹ -> "한글" (preedit = amber block
--- + orange underline while composing), then kana: か + ゛ -> が, R commits, then the ".,?"
+-- + orange underline while composing), then kana: か + ゛ -> が, R commits, then (in 123, M6: かな has 変換 there) the ".,?"
 -- multi-tap key (". -> ,").
 -- Rows: 0 ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ / 1 ㅁㄴㅇㄹㅎㅗㅓㅏㅣ / 2 ⇧ㅋㅌㅊㅍㅠㅜㅡ← / 3 한/EN space .,? send.
 -- Up/down picks the key whose centre is nearest (rows of 9 keys sit half a key to the right).
@@ -35,6 +35,7 @@ add(k("UP"), k("RIGHT", 2), k("A"))                                        -- ro
 add(k("RIGHT", 5), k("A"))                                                 -- row0 col10 ゛ -> が
 add(W, {op = "shot", name = "osk_type_kana_pre"})
 add(k("R"), W, {op = "shot", name = "osk_type_kana"})
+add(k("SELECT"))                                                           -- M6: ".,?" is 変換 in かな → 123 layer
 add(k("DOWN", 3), k("LEFT"), k("A"), k("A"))                               -- bottom row (send) -> ".,?" twice -> ","
 add(W, {op = "shot", name = "osk_type_punct"})
 add({op = "expect", counter = "vblank_overrun", cmp = "==", value = 0})

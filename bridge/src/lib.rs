@@ -7,6 +7,7 @@ pub mod chat;
 pub mod discovery;
 pub mod driver;
 pub mod host_app;
+pub mod ime_ja;
 pub mod protocol;
 pub mod policy;
 pub mod providers;

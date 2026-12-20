@@ -29,6 +29,12 @@
     <table id="cloud"><thead><tr><th>Provider</th><th>Key</th><th></th></tr></thead><tbody></tbody></table>
     <h2>Models <button id="rescan" type="button">Rescan</button></h2>
     <table id="models"><thead><tr><th>Model</th><th>Endpoint</th></tr></thead><tbody></tbody></table>
+    <h2>Japanese input</h2>
+    <p>Dictionary: <span id="ime-status">…</span>. Learned conversions stay on this computer (<code>ja_user_dict.tsv</code>).</p>
+    <p><button id="ime-clear" type="button">Clear learned conversions</button></p>
+    <p><input id="skk-path" placeholder="/path/to/SKK-JISYO (UTF-8)" size="40"> <button id="skk-import" type="button">Import SKK dictionary</button></p>
+    <h2>Conversations</h2>
+    <table id="convs"><thead><tr><th>#</th><th>Title</th><th>Model</th></tr></thead><tbody></tbody></table>
     <div id="msg"></div>
     <script type="module" src="/src/settings.ts"></script>
   </body>

@@ -37,3 +37,7 @@ tests/**/*.generated.lua
 .env*
 *.key
 /tools/emsdk/
+
+# M6: downloaded upstream data (raw dictionaries / Unihan), rebuilt locally
+/tools/mozc-dict/
+/tools/unihan/

@@ -125,6 +125,39 @@ pub fn ime_key(window: WebviewWindow, link: State<'_, LinkState>, code: u8) -> R
     Ok(link.engine.as_ref().map(|e| e.key(code)).unwrap_or(false))
 }
 
+/// M6: webview `navigator.language` → CAPS_ACK ui_lang_hint (ko/en/ja, others en).
+#[tauri::command]
+pub fn set_locale_hint(window: WebviewWindow, link: State<'_, LinkState>, lang: String) -> Result<(), String> {
+    only(&window, "main")?;
+    if let Some(e) = link.engine.as_ref() { e.set_ui_lang_hint(&lang.chars().take(16).collect::<String>()); }
+    Ok(())
+}
+/// M6: Japanese conversion: dictionary status, learned pairs reset, SKK user dictionary import.
+#[tauri::command]
+pub fn ime_info(window: WebviewWindow, link: State<'_, LinkState>) -> Result<serde_json::Value, String> {
+    only(&window, "settings")?;
+    let e = link.engine.as_ref().ok_or("no engine")?;
+    let convs: Vec<serde_json::Value> = e.conversations().into_iter().take(50).map(|(id, t, m, u)| serde_json::json!({"id": id, "title": t, "model": m, "updated": u})).collect();
+    Ok(serde_json::json!({ "ime_ja": match e.ime_status() { 0 => "full", _ => "kana_only" }, "conversations": convs, "current": e.current_conv_id() }))
+}
+#[tauri::command]
+pub fn ime_clear_learning(window: WebviewWindow, link: State<'_, LinkState>) -> Result<(), String> {
+    only(&window, "settings")?;
+    link.engine.as_ref().ok_or("no engine")?.ime_clear_learning();
+    Ok(())
+}
+#[tauri::command]
+pub fn ime_import_skk(window: WebviewWindow, link: State<'_, LinkState>, path: String) -> Result<usize, String> {
+    only(&window, "settings")?;
+    let p = std::path::PathBuf::from(path.trim());
+    let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > 64 << 20 { return Err("not a dictionary file (≤ 64 MB)".into()); }
+    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    // SKK-JISYO files are often EUC-JP; only UTF-8 is accepted here
+    let text = String::from_utf8(bytes).map_err(|_| "UTF-8 SKK dictionary expected".to_string())?;
+    Ok(link.engine.as_ref().ok_or("no engine")?.ime_import_skk(&text))
+}
+
 #[cfg(test)]
 mod tests {
     /// M4 criterion 4: the app layer can never read key material back: no secret exposure

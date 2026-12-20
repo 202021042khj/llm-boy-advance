@@ -107,6 +107,14 @@
 #define LBA_T_VIEW_INFO      0x61u
 #define LBA_T_PAGE_REQ       0x62u
 #define LBA_T_TEXT_ROWS      0x64u
+// M6 IME + conversation list (KANJI_CANCEL 0x37: not in the §8 table, see docs/m6)
+#define LBA_T_CONV_LIST_REQ  0x2Au
+#define LBA_T_CONV_ITEM      0x2Bu
+#define LBA_T_CONV_OPEN      0x2Cu
+#define LBA_T_KANJI_QUERY    0x34u
+#define LBA_T_KANJI_CANDIDATES 0x35u
+#define LBA_T_KANJI_COMMIT   0x36u
+#define LBA_T_KANJI_CANCEL   0x37u
 #define LBA_T_ERROR          0x70u
 #define LBA_T_TOAST          0x72u
 

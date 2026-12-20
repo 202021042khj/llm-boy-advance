@@ -20,7 +20,8 @@ typedef struct AppSettings {
     u8 hints;       // 0 on, 1 off
     u8 approvals;   // 0 reads auto, 1 ask all
     u8 agent_mode;  // M5: 0 Chat, 1 Agent, 2 Agent-Edit, 3 Plan (SETTINGS_SET key 1)
-    u8 pad[2];
+    u8 kb_start;    // M6: OSK layer the keyboard opens with (0 EN, 1 한, 2 かな)
+    u8 lang_set;    // M6: 1 once the language was chosen (SRAM) or taken from CAPS_ACK ui_lang_hint
 } AppSettings;
 
 extern AppSettings g_set;
@@ -138,7 +139,7 @@ void app_send_focus(u8 focus, u8 screen);
 #define OSK_Y        75         // design pass 2: keys 12 px, pitch 13 (user choice), panel 75..144
 enum { OSK_EN = 0, OSK_KO = 1, OSK_KANA = 2, OSK_NUM = 3, OSK_LAYERS = 4 };
 enum { OSK_K_CHAR = 0, OSK_K_DAKU = 1, OSK_K_HANDA = 2, OSK_K_SMALL = 3, OSK_K_BS = 4, OSK_K_SPACE = 5,
-       OSK_K_SEND = 6, OSK_K_LAYER = 7, OSK_K_REPLACE = 8 };
+       OSK_K_SEND = 6, OSK_K_LAYER = 7, OSK_K_REPLACE = 8, OSK_K_CONVERT = 9 };
 typedef struct OskKey { u32 cp; u8 kind; } OskKey;   // kind: OSK_K_* (1..3 = kana_modify kinds)
 void osk_open(void);
 void osk_draw(void);
@@ -148,6 +149,25 @@ u8   osk_shift(void);            // 0 off, 1 one-shot, 2 caps/katakana lock
 void osk_next_layer(void);
 void osk_toggle_shift(void);
 void osk_shift_used(void);       // one-shot shift consumed
+
+// ui/kanji.c - kana→kanji candidate sheet (M6, spec §4.4.6), drawn over the OSK grid
+#define KJ_Y 70
+enum { KJ_NONE = 0, KJ_COMMIT = 1, KJ_CANCEL = 2, KJ_COMMIT_SEND = 3 };
+extern u8 g_ime_ja;                 // CAPS_ACK ime_ja: 0 full, 1 kana_only, 2 off
+extern u8 g_kanji_test_online;      // test builds: pretend a link session for the sheet
+bool kanji_open(const u8 *reading, u32 len, bool cont);
+bool kanji_active(void);
+void kanji_close(void);
+void kanji_draw(void);
+int  kanji_update(u16 hit, u16 rep, u8 *out, u32 *out_len, u32 *consumed);
+void kanji_on_packet(u8 type, const u8 *p, u16 len);
+const u8 *kanji_preview(u32 *len, u32 *consumed);
+u32  kanji_stats(u32 *commits);
+void chat_preview_offline(bool on);   // test only: offline banner / boot offline look
+void osk_set_layer(u8 layer);
+// app.c - settings record in SRAM (M6, spec §4.13: 8-bit access, version + CRC)
+void app_settings_save(void);
+extern u8 g_boot_offline_preview;
 
 // ui/scenes
 void boot_enter(void);

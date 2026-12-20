@@ -41,6 +41,8 @@ pub enum AgentEvent {
     Toast(String),
     Usage(u32),
     Error(ProviderError),
+    /// M6: this model must use the text tool protocol from now on (engine remembers it).
+    UseTextTools(String),
     Done { reason: EndReason, history: Vec<Message>, step: u32 },
 }
 
@@ -180,6 +182,8 @@ pub async fn run_turn(cfg: RunCfg, mut history: Vec<Message>, sess: Arc<Mutex<Ag
     let (mut last_sig, mut same_n, mut err_run, mut len_run, mut parse_fail) = (0u64, 0u32, 0u32, 0u32, 0u32);
     let reason;
     let mut needs_summary = false;
+    let user_text = history.iter().rev().find(|m| m.role == Role::User).map(|m| m.joined_text()).unwrap_or_default();
+    let mut fell_back = false;
     loop {
         cx.step += 1;
         if cx.step > cfg.max_steps { reason = EndReason::StepLimit; needs_summary = true; break; }
@@ -196,7 +200,7 @@ pub async fn run_turn(cfg: RunCfg, mut history: Vec<Message>, sess: Arc<Mutex<Ag
             Err(e) => {
                 // a local server that rejects `tools` → retry this step with the text protocol
                 if !text_mode && mode != Mode::Chat && matches!(&e, ProviderError::Http(crate::providers::errors::ErrorClass::ToolsUnsupported, _)) {
-                    text_mode = true; cx.step -= 1; cx.send(AgentEvent::Toast("Model has no tool support: using text tools".into())); continue;
+                    text_mode = true; cx.step -= 1; cx.send(AgentEvent::Toast("Model has no tool support: using text tools".into())); cx.send(AgentEvent::UseTextTools(cfg.model.clone())); continue;
                 }
                 if cx.ctl.cancel.is_cancelled() { reason = EndReason::Stopped; } else { cx.send(AgentEvent::Error(e)); reason = EndReason::Error; }
                 break;
@@ -213,6 +217,17 @@ pub async fn run_turn(cfg: RunCfg, mut history: Vec<Message>, sess: Arc<Mutex<Ag
         let mut calls: Vec<(String, String, Value, bool)> = resp.parts.iter().filter_map(|p| if let Part::ToolCall { id, name, args, .. } = p { Some((id.clone(), name.clone(), args.clone(), false)) } else { None }).collect();
         let mut assistant_parts = resp.parts.clone();
         let mut text_results: Vec<String> = vec![];
+        // M6: a model that accepts `tools` but never calls them correctly → text protocol
+        // (first step only, once per turn; conservative heuristics, see missed_tool_call)
+        if !text_mode && !fell_back && mode != Mode::Chat && cx.step == 1 {
+            let malformed = resp.stop == StopReason::MalformedToolCall || calls.iter().any(|(_, n, a, _)| !names.contains(&n.as_str()) || (a.is_string() && serde_json::from_str::<Value>(a.as_str().unwrap_or("")).map(|v| !v.is_object()).unwrap_or(true)));
+            if malformed || (calls.is_empty() && missed_tool_call(&user_text, &resp.text, &names)) {
+                fell_back = true; text_mode = true; cx.step -= 1;
+                cx.send(AgentEvent::Toast("Model did not call tools: switching to text tools".into()));
+                cx.send(AgentEvent::UseTextTools(cfg.model.clone()));
+                continue;
+            }
+        }
         if calls.is_empty() && mode != Mode::Chat && (text_mode || resp.text.contains("<tool_call")) {
             match text_protocol::parse(&resp.text, &names, text_mode) {
                 text_protocol::Parsed::Call { name, args, lenient, extra_calls, .. } => {
@@ -427,6 +442,26 @@ async fn run_call(cx: &Ctx, id: &str, name: &str, args: &Value, lenient: bool, w
     cx.card(&cu);
     if stopped { return CallEnd::Stopped; }
     CallEnd::Done(out)
+}
+
+/// Heuristic for "the model wanted a tool but wrote prose instead" (M6, conservative):
+/// strong signals are pseudo-call syntax naming one of our tools (`read_file(`, `"name": "read_file"`,
+/// `<function…`, `{"name": …, "arguments": …}`); the weak signal (long prose naming a tool while the
+/// user asked about a file/path) needs all three parts.
+pub fn missed_tool_call(user: &str, reply: &str, names: &[&str]) -> bool {
+    let r = reply;
+    let named = |n: &str| r.contains(n);
+    let any_named = names.iter().any(|n| named(n));
+    if !any_named { return false; }
+    for n in names {
+        for pat in [format!("{n}("), format!("{n} ("), format!("\"{n}\""), format!("<{n}"), format!("{n}{{")] { if r.contains(&pat) { return true; } }
+    }
+    if r.contains("\"arguments\"") && r.contains("\"name\"") { return true; }
+    if r.contains("<function") || r.contains("<tool_use") || r.contains("function-name") { return true; }
+    let pathy = user.split(|c: char| c.is_whitespace() || "\"'`,()".contains(c)).any(|w| {
+        w.contains('/') || w.rsplit_once('.').map(|(a, e)| !a.is_empty() && (1..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or(false)
+    });
+    pathy && r.chars().count() >= 1200
 }
 
 pub fn timeout_default() -> Duration { Duration::from_secs(120) }

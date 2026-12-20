@@ -29,7 +29,7 @@ enum { ST_IDLE = 0, ST_CONNECTING = 1, ST_THINKING = 2, ST_STREAMING = 3, ST_STO
 static u8  s_in[IN_MAX];
 static u16 s_in_len;
 static HangulState s_hs;
-static u8  s_kana[64];
+static u8  s_kana[100];          // M6: 32 kana (spec §4.4.5 preedit max)
 static u8  s_kana_len;
 static u8  s_pc_pre[64];
 static u8  s_pc_len;
@@ -61,7 +61,7 @@ static void draw_chip(void);
 #define AP_PREV_N     4
 #define AP_ROW_MAX    100
 enum { AP_NONE, AP_RECEIVING, AP_LOCKED, AP_ARMED, AP_SENT };
-enum { M5_OFF, M5_SHEET, M5_MENU, M5_RULES, M5_CONFIRM };
+enum { M5_OFF, M5_SHEET, M5_MENU, M5_RULES, M5_CONFIRM, M5_KANJI, M5_CHATS };
 typedef struct Appr {
     u32 req, crc;
     u8  hash[8];
@@ -98,9 +98,23 @@ typedef struct ChatResult {
         cards_rx, approvals_rx, appr_sent, appr_results, appr_cancels, appr_rejected, appr_state, mode;
     char last_line[128];
     char title[128];
+    u32 kanji_queries, kanji_commits, kanji_open, conv_items, conv_opens, conv_resets, offline_shown, lang;   // M6
 } ChatResult;
 static ChatResult s_res;
 extern u32 g_models_rx, g_model_selected;
+
+// ------------------------------------------------------------------ M6 conversation list
+#define CV_MAX 16
+typedef struct CvItem { u16 id; u8 flags; char title[52]; char model[28]; } CvItem;
+EWRAM_BSS static CvItem s_cv[CV_MAX];
+static u8 s_cv_n, s_cv_total = 0xFF, s_cv_i, s_cv_top;
+static u8 s_offline_drawn, s_force_offline;
+static bool chat_offline(void)
+{
+    if (s_force_offline) return true;
+    return link_state() != LBA_ST_SESSION && link_stats()->sessions > 0;
+}
+static StrId mode_str(u8 m) { static const StrId k[4] = { STR_MODE_CHAT, STR_MODE_AGENT, STR_MODE_AGENT_EDIT, STR_MODE_PLAN }; return k[m & 3]; }
 
 // ------------------------------------------------------------------ pending queue
 #define PQ_CARD 0x80   // record = packed tool card (chatlog_card)
@@ -164,7 +178,7 @@ static int cp_count(const u8 *p, u32 n) { int c = 0; for (u32 i = 0; i < n; i++)
 // preedit as an amber block with an orange underline, blue caret, "n/max" counter.
 static void draw_input(void)
 {
-    if (!s_active || s_m5) return;
+    if (!s_active || (s_m5 && s_m5 != M5_KANJI)) return;
     int y = input_y();
     pk_rect(IN_X, y, IN_W, IN_H, PK_WHITE);
     pk_frame(IN_X, y, IN_W, IN_H, PK_INK);
@@ -172,9 +186,15 @@ static void draw_input(void)
     u8 pm[4] = { PK_INK, PK_AMBER, PK_ORANGE, PK_ORANGE };
     pk_icon_map(PK_ICON_PENCIL, IN_X + 4, y + 4, pm);
     // composing text: hangul syllable, kana preedit or PC IME preedit
-    u8 pb[72]; u32 pn = 0;
+    u8 pb[180]; u32 pn = 0;
     u32 hp = hangul_preedit(&s_hs);
     if (hp) pn = (u32)utf8_put(pb, hp);
+    u32 kv_len = 0, kv_cons = 0; const u8 *kv = s_m5 == M5_KANJI ? kanji_preview(&kv_len, &kv_cons) : 0;
+    if (kv) {   // focused candidate replaces the consumed kana (spec §4.4.6 inline preview)
+        for (u32 i = 0; i < kv_len && pn < sizeof pb; i++) pb[pn++] = kv[i];
+        const u8 *q = s_kana, *e = s_kana + s_kana_len; for (u32 i = 0; i < kv_cons && q < e; i++) utf8_next(&q, e);
+        while (q < e && pn < sizeof pb) pb[pn++] = *q++;
+    } else
     for (u32 i = 0; i < s_kana_len && pn < sizeof pb; i++) pb[pn++] = s_kana[i];
     for (u32 i = 0; i < s_pc_len && pn < sizeof pb; i++) pb[pn++] = s_pc_pre[i];
     char cnt[12]; { int c = cp_count(s_in, s_in_len) + cp_count(pb, pn), m = IN_MAX, k = 0; char d[8]; int j = 0;
@@ -227,6 +247,7 @@ static void draw_chip(void)
     } else if (s_state == ST_STREAMING) t = "\342\226\266";
     else if (s_state == ST_STOPPING) t = "\342\227\274\342\200\246";
     else if (link_oq_count() && link_state() != LBA_ST_SESSION) t = S(STR_CHAT_QUEUED);
+    else if (chat_offline()) t = S(STR_CHIP_OFFLINE);
     int cw = t ? text_width(t, FONT_G7) + 6 : 0;
     pk_titlebar(2, 2, 236, 0, PK_ICON_SPARK, true);
     TextStyle st = { FONT_G7, PK_WHITE, 0, 0 };
@@ -241,11 +262,13 @@ void chat_redraw_title(void) { draw_chip(); }
 static void draw_hint(void)
 {
     if (!s_active) return;
-    if (s_m5 == M5_SHEET) pk_taskbar(s_ap.full ? "\342\206\225 scroll  B back" : s_ap.risk >= 3 ? "A hold  B deny  SELECT full  L why" : "A allow  B deny  R always  SELECT full", 0);
-    else if (s_m5 == M5_MENU) pk_taskbar("A ok  \342\227\200\342\226\266 mode  B close", 0);
-    else if (s_m5 == M5_RULES) pk_taskbar("A revoke  B back", 0);
-    else if (s_m5 == M5_CONFIRM) pk_taskbar("A ok  B no", 0);
-    else pk_taskbar(S(s_osk ? STR_HINT_OSK : s_busy ? STR_HINT_STREAMING : STR_HINT_CHAT), 0);
+    if (s_m5 == M5_SHEET) pk_taskbar(S(s_ap.full ? STR_HINT_APPR_FULL : s_ap.risk >= 3 ? STR_HINT_APPR_HIGH : STR_HINT_APPR), 0);
+    else if (s_m5 == M5_MENU) pk_taskbar(S(STR_HINT_MENU), 0);
+    else if (s_m5 == M5_RULES) pk_taskbar(S(STR_HINT_RULES), 0);
+    else if (s_m5 == M5_CONFIRM) pk_taskbar(S(STR_HINT_CONFIRM), 0);
+    else if (s_m5 == M5_KANJI) pk_taskbar(S(STR_HINT_IME_SHEET), 0);
+    else if (s_m5 == M5_CHATS) pk_taskbar(S(STR_HINT_CHATS), 0);
+    else pk_taskbar(S(s_osk ? (osk_layer() == OSK_KANA ? STR_HINT_OSK_KANA : STR_HINT_OSK) : s_busy ? STR_HINT_STREAMING : chat_offline() ? STR_HINT_CHAT_OFFLINE : STR_HINT_CHAT), 0);
 }
 
 // Approval sheet (spec §4.7 in the Pocket look of d3_chat.png): window 2,30,236,112.
@@ -257,7 +280,7 @@ static void draw_hint(void)
 #define SH_H 112
 static const char *const k_tag[5] = { "EDIT", "WRITE", "RUN", "FETCH", "READ" };
 static const char *const k_q[5] = { "Edit this file?", "Write this file?", "Run this command?", "Fetch this URL?", "Read this file?" };
-static const char *const k_wt[5] = { "APPROVE EDIT?", "APPROVE WRITE?", "APPROVE RUN?", "APPROVE FETCH?", "APPROVE READ?" };
+static const StrId k_wt[5] = { STR_APPROVAL_TITLE_EDIT, STR_APPROVAL_TITLE_WRITE, STR_APPROVAL_TITLE_RUN, STR_APPROVAL_TITLE_FETCH, STR_APPROVAL_TITLE_READ };
 
 static void sheet_buttons(void)
 {
@@ -265,9 +288,9 @@ static void sheet_buttons(void)
     pk_rect(SH_X + 3, y, SH_W - 6, 14, PK_FACE);
     bool armed = s_ap.state == AP_ARMED;
     bool view_first = (s_ap.flags & 0x08) && !s_ap.viewed;
-    const char *al = view_first ? "view first" : s_ap.risk >= 3 ? "Hold" : "Allow";
+    const char *al = S(view_first ? STR_APPROVAL_VIEW_FIRST : s_ap.risk >= 3 ? STR_APPROVAL_HOLD : STR_APPROVAL_ALLOW);
     pk_button(SH_X + 4, y, 66, al, "A", armed && !view_first);
-    pk_button(SH_X + 73, y, 56, "Deny", "B", false);
+    pk_button(SH_X + 73, y, 56, S(STR_APPROVAL_DENY), "B", false);
     bool r_ok = armed && (s_ap.flags & 0x01) && s_ap.scope[0] && s_ap.risk < 3;
     if (r_ok) {
         // scope label as sent; too wide → cut at a UTF-8 boundary with "…" (full text in SELECT view)
@@ -343,7 +366,7 @@ static void sheet_body(PkRect d)
 static void draw_sheet(void)
 {
     u8 tk = s_ap.kind < 5 ? s_ap.kind : 4;
-    PkRect d = pk_window(SH_X, SH_Y, SH_W, SH_H, k_wt[tk], tk == 2 ? PK_ICON_TERM : tk == 3 ? PK_ICON_GLOBE : tk == 4 ? PK_ICON_FILE : PK_ICON_PENCIL);
+    PkRect d = pk_window(SH_X, SH_Y, SH_W, SH_H, S(k_wt[tk]), tk == 2 ? PK_ICON_TERM : tk == 3 ? PK_ICON_GLOBE : tk == 4 ? PK_ICON_FILE : PK_ICON_PENCIL);
     pk_rect(d.x, d.y, d.w, d.h, PK_FACE);
     // risk rule + tag chip + question + queue
     pk_rect(d.x, d.y - 1, d.w, 1, s_ap.risk >= 3 || tk == 2 ? PK_RED : PK_AMBER);
@@ -359,32 +382,75 @@ static void draw_sheet(void)
 
 
 // Start menu (SELECT) and the session rules list share one small window.
-static const char *const k_menu[4] = { "Mode", "New chat", "Session rules", "Settings" };
+// M6: Mode / New chat / Chats / Session rules / Settings
+#define MENU_N 5
+#define MENU_Y 32
+static const StrId k_menu[MENU_N] = { STR_AGENT_MODE, STR_MENU_NEW_CHAT, STR_MENU_CHATS, STR_MENU_SESSION_RULES, STR_MENU_SETTINGS };
 static void draw_menu(void)
 {
-    PkRect d = pk_window(40, 40, 160, 76, "MENU", PK_ICON_SPARK);
+    PkRect d = pk_window(40, MENU_Y, 160, 90, S(STR_CHAT_MENU_TITLE), PK_ICON_SPARK);
     pk_rect(d.x, d.y, d.w, d.h, PK_WHITE);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MENU_N; i++) {
         int y = d.y + 2 + i * 14;
         if (i == s_menu_i) pk_rect(d.x + 1, y - 1, d.w - 2, 13, PK_SKY);
-        pk_text(d.x + 5, y, k_menu[i], FONT_G7, PK_INK, 0);
-        if (i == 0) pk_text_r(d.x + d.w - 4, y, g_mode_names[g_set.agent_mode & 3], FONT_G7, PK_TITLE);
+        pk_text(d.x + 5, y, S(k_menu[i]), FONT_G7, PK_INK, 0);
+        if (i == 0) pk_text_r(d.x + d.w - 4, y, S(mode_str(g_set.agent_mode)), FONT_G7, PK_TITLE);
     }
 }
 static void draw_confirm(void)
 {
-    PkRect d = pk_window(20, 52, 200, 50, "NEW CHAT?", PK_ICON_SPARK);
+    PkRect d = pk_window(20, 52, 200, 50, S(STR_CHAT_NEW_TITLE), PK_ICON_SPARK);
     pk_rect(d.x, d.y, d.w, d.h, PK_WHITE);
-    pk_text(d.x + 4, d.y + 2, "Session ALWAYS rules are cleared too.", FONT_G7, PK_INK, d.w - 8);
-    pk_button(d.x + 4, d.y + 16, 60, "OK", "A", true);
-    pk_button(d.x + 68, d.y + 16, 60, "No", "B", false);
+    pk_text(d.x + 4, d.y + 2, S(STR_CHAT_NEW_CONFIRM), FONT_G7, PK_INK, d.w - 8);
+    pk_button(d.x + 4, d.y + 16, 60, S(STR_CHAT_OK), "A", true);
+    pk_button(d.x + 68, d.y + 16, 60, S(STR_CHAT_NO), "B", false);
+}
+// Conversation list (CHATS): "+ New chat", then CONV_ITEMs (title, model, current dot).
+#define CV_X 6
+#define CV_Y 18
+#define CV_W 228
+#define CV_H 124
+#define CV_ROW 14
+#define CV_ROWS 7
+static void draw_chats(void)
+{
+    PkRect d = pk_window(CV_X, CV_Y, CV_W, CV_H, S(STR_CHAT_CHATS_TITLE), PK_ICON_FILE);
+    pk_rect(d.x, d.y, d.w, d.h, PK_WHITE);
+    int rows = s_cv_n + 1;
+    if (s_cv_i < s_cv_top) s_cv_top = s_cv_i;
+    if (s_cv_i >= s_cv_top + CV_ROWS) s_cv_top = (u8)(s_cv_i - CV_ROWS + 1);
+    for (int r = 0; r < CV_ROWS && s_cv_top + r < rows; r++) {
+        int i = s_cv_top + r, y = d.y + 2 + r * CV_ROW;
+        bool f = i == s_cv_i;
+        if (f) pk_rect(d.x + 1, y - 1, d.w - 2, CV_ROW - 1, PK_SKY);
+        if (i == 0) { pk_text_bold(d.x + 5, y, S(STR_CHAT_CHATS_NEW), FONT_G7, PK_TITLE); continue; }
+        const CvItem *c = &s_cv[i - 1];
+        if (c->flags & 2) pk_rect(d.x + 3, y + 3, 3, 5, PK_AMBER);
+        int mw = c->model[0] ? text_width(c->model, FONT_G7) : 0; if (mw > 70) mw = 70;
+        int cw = 0;
+        if (c->flags & 2) cw = pk_chip(d.x + d.w - 6 - mw - (mw ? 4 : 0) - text_width(S(STR_CHAT_CHATS_NOW), FONT_G7) - 4, y, S(STR_CHAT_CHATS_NOW), PK_AMBER, PK_INK, f ? PK_SKY : PK_WHITE) + 4;
+        if (mw) pk_text(d.x + d.w - 4 - mw, y, c->model, FONT_G7, PK_DARK, 70);
+        TextStyle st = { FONT_G9, PK_INK, 0, 0 };
+        text_draw(CANVAS_FIXED, d.x + 9, y - 2, c->title[0] ? c->title : S(STR_CHAT_CHATS_EMPTY), &st, d.w - 18 - mw - cw - 6);
+    }
+    if (s_cv_total == 0xFF) pk_text(d.x + 9, d.y + 2 + CV_ROW, S(chat_offline() || link_state() != LBA_ST_SESSION ? STR_CHAT_CHATS_OFFLINE : STR_CHAT_CHATS_LOADING), FONT_G7, PK_DARK, 0);
+    if (rows > CV_ROWS) {   // scroll bar
+        int h = d.h - 4, bh = h * CV_ROWS / rows, by = h * s_cv_top / rows;
+        pk_rect(d.x + d.w - 2, d.y + 2, 1, h, PK_SHADE); pk_rect(d.x + d.w - 2, d.y + 2 + by, 1, bh, PK_TITLE);
+    }
+}
+static void chats_request(void)
+{
+    s_cv_n = 0; s_cv_total = 0xFF; s_cv_i = 0; s_cv_top = 0;
+    u8 r[2] = { 0, CV_MAX };
+    link_send(LBA_T_CONV_LIST_REQ, r, 2);
 }
 static void draw_rules(void)
 {
-    PkRect d = pk_window(10, 30, 220, 110, "SESSION RULES", PK_ICON_SHIELD);
+    PkRect d = pk_window(10, 30, 220, 110, S(STR_CHAT_RULES_TITLE), PK_ICON_SHIELD);
     pk_rect(d.x, d.y, d.w, d.h, PK_WHITE);
     static const char *const k_rk[3] = { "edit", "run", "fetch" };
-    if (!s_rule_n) { pk_text(d.x + 4, d.y + 4, s_rule_total == 0xFF ? "\342\200\246" : "No rules", FONT_G7, PK_DARK, 0); return; }
+    if (!s_rule_n) { pk_text(d.x + 4, d.y + 4, s_rule_total == 0xFF ? "\342\200\246" : S(STR_CHAT_NO_RULES), FONT_G7, PK_DARK, 0); return; }
     for (int i = 0; i < s_rule_n; i++) {
         int y = d.y + 2 + i * 11;
         if (i == s_rule_i) pk_rect(d.x + 1, y - 1, d.w - 2, 11, PK_SKY);
@@ -398,7 +464,7 @@ static u8 s_m5_drawn;
 static void draw_lower(void)
 {
     // M5 overlays reach above LOWER_Y: repaint from the sheet top when one opens or closes
-    const int top = (s_m5 || s_m5_drawn) ? SH_Y - 2 : LOWER_Y;
+    const int top = (s_m5 == M5_CHATS || s_m5_drawn == M5_CHATS) ? CV_Y - 1 : (s_m5 == M5_MENU || s_m5_drawn == M5_MENU) ? MENU_Y - 1 : ((s_m5 && s_m5 != M5_KANJI) || (s_m5_drawn && s_m5_drawn != M5_KANJI)) ? SH_Y - 2 : LOWER_Y;
     s_m5_drawn = s_m5;
     pk_rect(2, top, 236, 143 - top, PK_FACE);
     pk_rect(1, 144, 238, 1, PK_BEV);
@@ -407,7 +473,9 @@ static void draw_lower(void)
     pk_rect(236, top, 1, 142 - top, PK_BEV);
     pk_rect(3, 142, 234, 1, PK_BEV);
     if (s_m5 == M5_SHEET) { chatlog_set_view(VIEW_Y, SH_Y - VIEW_Y - 2); draw_sheet(); }
-    else if (s_m5 == M5_MENU) { chatlog_set_view(VIEW_Y, 40 - VIEW_Y - 2); draw_menu(); }
+    else if (s_m5 == M5_MENU) { chatlog_set_view(VIEW_Y, MENU_Y - VIEW_Y - 2); draw_menu(); }
+    else if (s_m5 == M5_CHATS) { chatlog_set_view(VIEW_Y, CV_Y - VIEW_Y - 2); draw_chats(); }
+    else if (s_m5 == M5_KANJI) { chatlog_set_view(VIEW_Y, OSK_VIEW_H); kanji_draw(); }
     else if (s_m5 == M5_RULES) { chatlog_set_view(VIEW_Y, 30 - VIEW_Y - 2); draw_rules(); }
     else if (s_m5 == M5_CONFIRM) { chatlog_set_view(VIEW_Y, 52 - VIEW_Y - 2); draw_confirm(); }
     else if (s_osk) { chatlog_set_view(VIEW_Y, OSK_VIEW_H); osk_open(); }
@@ -416,6 +484,18 @@ static void draw_lower(void)
     draw_hint();
 }
 
+// Offline (spec §4.12, in session): fixed banner over the top log row.
+static void draw_banner(void)
+{
+    s_offline_drawn = chat_offline();
+    if (!s_offline_drawn) return;
+    pk_rect(3, VIEW_Y - 1, 234, 12, PK_SHADE);
+    pk_rect(3, VIEW_Y + 11, 234, 1, PK_BEV);
+    u8 m[4] = { PK_DARK, PK_DARK, PK_DARK, PK_DARK };
+    pk_icon_map(PK_ICON_PLUG, 6, VIEW_Y, m);
+    pk_text(17, VIEW_Y + 1, S(STR_OFFLINE_BANNER), FONT_G7, PK_INK, 214);
+    s_res.offline_shown++;
+}
 static void layout(void)
 {
     ui_clear_fixed();
@@ -424,7 +504,10 @@ static void layout(void)
     pk_frame(r.x, r.y, r.w, r.h, PK_BEV);
     draw_chip();
     draw_lower();
+    draw_banner();
 }
+// Test preview (MB_CMD_PREVIEW 3): offline look without a real link loss.
+void chat_preview_offline(bool on) { s_force_offline = on; if (s_active) layout(); }
 
 void app_send_focus(u8 focus, u8 screen)
 {
@@ -450,6 +533,8 @@ static void set_osk(bool on)
 {
     if (on == s_osk) return;
     if (!on) flush_preedit();
+    static u8 s_kb_applied = 0xFF;   // M6: Settings > Keyboards (first open after a change)
+    if (on && s_kb_applied != g_set.kb_start) { osk_set_layer(g_set.kb_start); s_kb_applied = g_set.kb_start; }
     s_osk = on;
     draw_lower();     // ~360 tiles (3 VBlanks) instead of the whole canvas
     app_send_focus(on ? 2 : 1, 2);
@@ -556,7 +641,7 @@ static void ap_send(u8 decision, u16 hold)
     if (link_send(LBA_T_APPROVAL_DECISION, b, 22) != 0) return;   // no session: Rust closes on link loss
     s_ap_sent++;
     s_ap.state = AP_SENT;
-    const char *why = decision == 0 ? "Denied by you" : (const char *)0;
+    const char *why = decision == 0 ? S(STR_CHAT_DENIED_YOU) : (const char *)0;
     if (decision == 2) {
         char t[64] = "Auto-allow: "; u32 n = 12;
         for (const char *q = s_ap.scope; *q && n < sizeof t - 1; q++) t[n++] = *q;
@@ -680,7 +765,7 @@ static void rules_request(void) { s_rule_n = 0; s_rule_total = 0xFF; s_rule_i = 
 static void m5_overlay_update(u16 hit, u16 rep)
 {
     if (s_m5 == M5_MENU) {
-        if (rep & (KEY_UP | KEY_DOWN)) { s_menu_i = (u8)((s_menu_i + ((rep & KEY_UP) ? 3 : 1)) % 4); draw_menu(); }
+        if (rep & (KEY_UP | KEY_DOWN)) { s_menu_i = (u8)((s_menu_i + ((rep & KEY_UP) ? MENU_N - 1 : 1)) % MENU_N); draw_menu(); }
         if (s_menu_i == 0 && (rep & (KEY_LEFT | KEY_RIGHT))) {
             int v = g_set.agent_mode + ((rep & KEY_LEFT) ? -1 : 1);
             if (v >= 0 && v <= 3) { g_set.agent_mode = (u8)v; app_send_agent_settings(); draw_menu(); }
@@ -689,16 +774,32 @@ static void m5_overlay_update(u16 hit, u16 rep)
             switch (s_menu_i) {
             case 0: s_m5 = M5_OFF; draw_lower(); break;
             case 1: s_m5 = M5_CONFIRM; draw_lower(); break;
-            case 2: s_m5 = M5_RULES; rules_request(); draw_lower(); break;
+            case 2: s_m5 = M5_CHATS; chats_request(); draw_lower(); break;
+            case 3: s_m5 = M5_RULES; rules_request(); draw_lower(); break;
             default: s_m5 = M5_OFF; s_active = false; app_set_scene(SCENE_SETTINGS); return;
             }
         }
         if (hit & (KEY_B | KEY_SELECT)) { s_m5 = M5_OFF; draw_lower(); }
         return;
     }
+    if (s_m5 == M5_CHATS) {
+        int rows = s_cv_n + 1;
+        if (rep & (KEY_UP | KEY_DOWN)) { s_cv_i = (u8)((s_cv_i + ((rep & KEY_UP) ? rows - 1 : 1)) % rows); draw_chats(); }
+        if (hit & KEY_A) {
+            if (s_cv_i == 0) { s_m5 = M5_CONFIRM; draw_lower(); return; }
+            const CvItem *c = &s_cv[s_cv_i - 1];
+            if (!(c->flags & 2)) {
+                if (s_busy) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, S(STR_CHAT_STOP_FIRST));
+                else { u8 b[2] = { (u8)c->id, (u8)(c->id >> 8) }; if (link_send(LBA_T_CONV_OPEN, b, 2) == 0) s_res.conv_opens++; }
+            }
+            s_m5 = M5_OFF; draw_lower(); return;
+        }
+        if (hit & KEY_B) { s_m5 = M5_MENU; draw_lower(); }
+        return;
+    }
     if (s_m5 == M5_CONFIRM) {
         if (hit & KEY_A) {
-            if (s_busy) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, "stop the agent first");
+            if (s_busy) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, S(STR_CHAT_STOP_FIRST));
             else { u8 c[5] = { 0, 0, 0, 0, 0 }; link_send(LBA_T_AGENT_CONTROL, c, 5); }
             s_m5 = M5_OFF; draw_lower();
         } else if (hit & KEY_B) { s_m5 = M5_OFF; draw_lower(); }
@@ -711,6 +812,26 @@ static void m5_overlay_update(u16 hit, u16 rep)
     }
 }
 
+// Candidate sheet result: replace the consumed kana with the surface; keep converting the
+// rest (continuous conversion, qid+1 / continue) or go back to the OSK.
+static void kanji_keys(u16 hit, u16 rep)
+{
+    u8 out[64]; u32 n = 0, cons = 0;
+    int r = kanji_update(hit, rep, out, &n, &cons);
+    if (r == KJ_NONE) { if (rep & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT)) draw_input(); return; }
+    if (r == KJ_CANCEL) { s_m5 = M5_OFF; draw_lower(); return; }
+    insert_bytes(out, n);
+    const u8 *q = s_kana, *e = s_kana + s_kana_len;
+    for (u32 i = 0; i < cons && q < e; i++) utf8_next(&q, e);
+    u32 rest = (u32)(e - q);
+    for (u32 i = 0; i < rest; i++) s_kana[i] = q[i];
+    s_kana_len = (u8)rest;
+    s_res.kanji_commits++;
+    if (r == KJ_COMMIT_SEND) { s_m5 = M5_OFF; flush_preedit(); draw_lower(); send_message(); return; }
+    if (s_kana_len && kanji_open(s_kana, s_kana_len, true)) { draw_input(); return; }
+    s_m5 = M5_OFF; draw_lower();
+}
+
 void chat_update(void)
 {
     u16 hit = key_hit(), rep = key_repeat() | hit, held = key_held();
@@ -719,8 +840,12 @@ void chat_update(void)
         u8 p[5] = { (u8)s_turn, (u8)(s_turn >> 8), 0, 0, 0 };
         if (link_send(LBA_T_STOP, p, 5) == 0) { s_stop_sent = 1; s_res.stops_sent++; s_state = ST_STOPPING; s_b_long = 1; draw_chip(); }
     }
-    if (key_released() & KEY_B) { bool was_long = s_b_long; s_b_long = 0; if (was_long) return; }
+    // M6: a B press that closed an overlay / the OSK must not reach the B-release → Models rule
+    static u8 s_b_owned;
+    if ((hit & KEY_B) && (s_m5 || s_osk)) s_b_owned = 1;
+    if (key_released() & KEY_B) { bool was_long = s_b_long || s_b_owned; s_b_long = 0; s_b_owned = 0; if (was_long) return; }
     if (s_m5 == M5_SHEET) { ap_update(hit, held); return; }
+    if (s_m5 == M5_KANJI) { kanji_keys(hit, rep); return; }
     if (s_m5) { m5_overlay_update(hit, rep); return; }
     if (s_osk) {
         OskKey k;
@@ -732,6 +857,7 @@ void chat_update(void)
             case OSK_K_SEND:    send_message(); return;
             case OSK_K_LAYER:   if (osk_layer() != layer0) { flush_preedit(); draw_input(); app_send_focus(2, 2); } break;
             case OSK_K_REPLACE: flush_preedit(); delete_last(s_in, &s_in_len); insert_cp(k.cp); draw_input(); break;
+            case OSK_K_CONVERT: if (s_kana_len && kanji_open(s_kana, s_kana_len, false)) { s_m5 = M5_KANJI; s_res.kanji_open++; draw_input(); draw_hint(); } break;
             default:            osk_key(&k); break;
             }
         }
@@ -777,8 +903,8 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
         if ((int)(p[0] | p[1] << 8) != s_msg_id) return;
         s_res.accepts++;
         if (p[2] == 0) { s_turn = (u16)(p[3] | p[4] << 8); s_user_blk = (u16)(p[5] | p[6] << 8); s_busy = 1; s_state = ST_THINKING; draw_hint(); }
-        else if (p[2] == 1) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_LINE_END, "bridge busy: wait for the answer");
-        else if (p[2] == 2) { pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_LINE_END, "no model selected: B \342\206\222 models"); s_state = ST_IDLE; }
+        else if (p[2] == 1) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_LINE_END, S(STR_CHAT_BUSY));
+        else if (p[2] == 2) { pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_LINE_END, S(STR_CHAT_NO_MODEL)); s_state = ST_IDLE; }
         draw_chip();
         break;
     case LBA_T_BLOCK_BEGIN:
@@ -831,7 +957,7 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
         if (len < 7 || (u16)(p[2] | p[3] << 8) != s_blk) return;
         if (!s_blk_skip) close_open_line();
         if (p[6] & 0x01) show_stopped();
-        if (p[6] & 0x02) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_LINE_END, "[interrupted]");
+        if (p[6] & 0x02) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_LINE_END, S(STR_CHAT_INTERRUPTED));
         s_blk = 0;
         break;
     case LBA_T_TURN_END:
@@ -839,7 +965,7 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
         s_res.turn_ends++; s_res.last_reason = p[2];
         if (p[2] == 2) show_stopped();
         s_busy = 0; s_state = ST_IDLE; s_tps = 0; s_stop_sent = 0;
-        if (s_ap.state != AP_NONE) ap_close("denied (stopped)");
+        if (s_ap.state != AP_NONE) ap_close(S(STR_CHAT_DENIED_STOP));
         draw_chip(); draw_hint();
         break;
     case LBA_T_STATUS:
@@ -890,8 +1016,30 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
         else if (p[0] == 0x0D) send_message();
         break;
     case LBA_T_CONV_RESET:
-        chatlog_clear(); s_pq_len = 0; s_blk = 0;
+        chatlog_clear(); s_pq_len = 0; s_blk = 0; s_res.conv_resets++;
         if (s_ap.state != AP_NONE) ap_close(0);
+        break;
+    case LBA_T_CONV_ITEM: {
+        if (len < 10) return;   // idx total id:u16 updated:u32 flags title:str8 model:str8
+        u8 idx = p[0], total = p[1]; u32 n = p[9]; if (10 + n > len) return;
+        s_cv_total = total; s_res.conv_items++;
+        if (total && idx < CV_MAX && (p[2] | p[3])) {
+            CvItem *c = &s_cv[idx];
+            c->id = (u16)(p[2] | p[3] << 8); c->flags = p[8];
+            u32 m = n < sizeof c->title - 1 ? n : sizeof c->title - 1; while (m < n && m && (p[10 + m] & 0xC0) == 0x80) m--;
+            for (u32 i = 0; i < m; i++) { c->title[i] = (char)p[10 + i]; }
+            c->title[m] = 0;
+            c->model[0] = 0;
+            u32 o = 10 + n;
+            if (o < len) { u32 k = p[o]; if (o + 1 + k <= len) { u32 mm = k < sizeof c->model - 1 ? k : sizeof c->model - 1; while (mm < k && mm && (p[o + 1 + mm] & 0xC0) == 0x80) mm--; for (u32 i = 0; i < mm; i++) c->model[i] = (char)p[o + 1 + i]; c->model[mm] = 0; } }
+            if (idx + 1 > s_cv_n) s_cv_n = idx + 1;
+        }
+        if (s_m5 == M5_CHATS) draw_chats();
+        break;
+    }
+    case LBA_T_KANJI_CANDIDATES:
+        kanji_on_packet(type, p, len);
+        if (s_m5 == M5_KANJI) draw_input();
         break;
     case LBA_T_CARD_UPSERT: {
         if (len < 17) return;
@@ -909,15 +1057,15 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
     case LBA_T_APPROVAL_RESULT:
         if (len < 6) return;
         s_ap_results++;
-        if (p[4] != 0) { s_ap_rejected++; pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, "approval failed verification"); }
+        if (p[4] != 0) { s_ap_rejected++; pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, S(STR_CHAT_APPR_FAILED)); }
         break;
     case LBA_T_APPROVAL_CANCEL: {
         if (len < 5) return;
         u32 req = p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24;
         s_ap_cancels++;
         if (req == s_ap.req && s_ap.state != AP_NONE) {
-            static const char *const k_why[4] = { "denied (stopped)", "denied (superseded)", "denied (file changed)", "denied (session reset)" };
-            ap_close(p[4] == 1 ? "denied (synthetic input)" : k_why[p[4] < 4 ? p[4] : 0]);
+            static const StrId k_why[4] = { STR_CHAT_DENIED_STOP, STR_CHAT_DENIED_SUPER, STR_CHAT_DENIED_CHANGED, STR_CHAT_DENIED_RESET };
+            ap_close(S(p[4] == 1 ? STR_CHAT_DENIED_SYNTH : k_why[p[4] < 4 ? p[4] : 0]));
         }
         break;
     }
@@ -975,7 +1123,9 @@ void chat_net_update(void)
         if (s_active) app_send_focus(s_osk ? 2 : 1, 2);
     }
     // link loss closes an open sheet as a denial (Rust does the same on its side)
-    if (s_ap.state != AP_NONE && s_ap.had_session && link_state() != LBA_ST_SESSION) ap_close("denied (link lost)");
+    if (s_ap.state != AP_NONE && s_ap.had_session && link_state() != LBA_ST_SESSION) ap_close(S(STR_CHAT_DENIED_LINK));
+    if (s_m5 == M5_KANJI && !kanji_active()) { s_m5 = M5_OFF; if (s_active) draw_lower(); }
+    if (s_active && chat_offline() != (bool)s_offline_drawn) { layout(); }
     if (sess && !s_hist_sent && chatlog_empty() && !s_pq_len) {
         u8 h[7] = { 1, 0, 0, 0, 40, 0, 0 };
         if (link_send(LBA_T_HIST_REQ, h, 7) == 0) s_hist_sent = 1;
@@ -992,6 +1142,7 @@ void chat_publish(void)
     s_res.osk_layer = osk_layer(); s_res.input_len = s_in_len; s_res.osk = s_osk;
     s_res.appr_sent = s_ap_sent; s_res.appr_results = s_ap_results; s_res.appr_cancels = s_ap_cancels; s_res.appr_rejected = s_ap_rejected;
     s_res.appr_state = s_ap.state; s_res.mode = g_set.agent_mode;
+    { u32 kc; s_res.kanji_queries = kanji_stats(&kc); } s_res.lang = g_set.lang;
     u32 k = 0; while (g_title[k] && k < sizeof s_res.title - 1) { s_res.title[k] = g_title[k]; k++; } s_res.title[k] = 0;
     const u32 *src = (const u32 *)&s_res;
     volatile u32 *dst = (volatile u32 *)r;

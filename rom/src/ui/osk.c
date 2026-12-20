@@ -87,9 +87,12 @@ static void draw_key(int row, int col, bool sel)
     char lab[16];
     u8 style = sel ? PK_KEY_SEL : PK_KEY_NORMAL;
     if (row == BOTTOM) {
-        const char *t = col == 0 ? "\355\225\234/EN" : col == 1 ? "space" : col == 2 ? ".,?" : S(STR_OSK_SEND);
-        if (col != 1 && !sel) style = PK_KEY_MOD;
+        // M6: in かな the ".,?" key is 変換 (、。 live on page 2); dim dot when ime_ja != full
+        bool conv = col == 2 && s_layer == OSK_KANA;
+        const char *t = col == 0 ? "\355\225\234/EN" : col == 1 ? "space" : conv ? S(STR_IME_CONVERT) : col == 2 ? ".,?" : S(STR_OSK_SEND);
+        if (col != 1 && !sel) style = conv ? PK_KEY_ON : PK_KEY_MOD;
         pk_keycap(x, y, w, KEY_H, t, style, PK_FACE);
+        if (conv && g_ime_ja) pk_rect(x + w - 4, y + 2, 2, 2, PK_DARK);
         return;
     }
     u32 cp = key_cp(row, col);
@@ -141,6 +144,7 @@ void osk_open(void) { clamp_col(); osk_draw(); }
 u8 osk_layer(void) { return s_layer; }
 u8 osk_shift(void) { return s_shift; }
 static void set_layer(u8 l) { s_layer = l; s_shift = 0; s_page = 0; clamp_col(); osk_draw(); }
+void osk_set_layer(u8 l) { if (l < OSK_LAYERS && l != s_layer) { s_layer = l; s_shift = 0; s_page = 0; clamp_col(); } }
 void osk_next_layer(void) { set_layer((u8)((s_layer + 1) % OSK_LAYERS)); }
 void osk_toggle_shift(void) { s_shift = (u8)((s_shift + 1) % 3); clamp_col(); osk_draw(); }
 void osk_shift_used(void) { if (s_shift == 1 && s_layer != OSK_KANA) { s_shift = 0; osk_draw(); } }
@@ -178,6 +182,7 @@ bool osk_update(OskKey *out)
         case 0: set_layer(s_layer == OSK_EN ? OSK_KO : OSK_EN); out->kind = OSK_K_LAYER; return true;
         case 1: out->kind = OSK_K_SPACE; return true;
         case 2:
+            if (s_layer == OSK_KANA) { out->kind = OSK_K_CONVERT; return true; }
             if (s_punct < 3 && g_frame - s_punct_frame < 45) { s_punct = (u8)((s_punct + 1) % 3); out->kind = OSK_K_REPLACE; }
             else s_punct = 0;
             s_punct_frame = g_frame;

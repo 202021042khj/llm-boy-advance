@@ -5,6 +5,8 @@
 //! Sync API driven from the link pump (`on_packet`, `poll`); provider I/O runs on an
 //! owned tokio runtime and comes back through channels.
 pub mod config;
+pub mod convs;
+pub mod l10n;
 pub mod models;
 
 use crate::protocol::appmsg::{self as am, kind, role, turn_end, turn_state};
@@ -35,7 +37,9 @@ const APPEND_FLUSH: Duration = Duration::from_millis(50);
 pub const SYSTEM_PROMPT: &str = "You are a helpful assistant shown on a small handheld screen. Answer concisely in the user's language. Use plain text; avoid tables and wide code.";
 
 
-struct StoredBlock { block_id: u16, turn_id: u16, kind: u8, lines: Vec<(u8, String)> }
+use convs::{Conv, ConvStore, SavedBlock as StoredBlock};
+use crate::ime_ja::ImeJa;
+use l10n::{l10n, Msg};
 
 struct Turn {
     turn_id: u16,
@@ -73,6 +77,7 @@ pub struct EngineStats {
     pub inputs_forwarded: u32, pub focus: u8,
     pub cards: u32, pub approvals_sent: u32, pub approvals_accepted: u32, pub approvals_rejected: u32, pub thoughts: u32,
     pub conv: u16, pub new_chats: u32, pub mode: u8, pub last_step: u32,
+    pub kanji_queries: u32, pub kanji_commits: u32, pub conv_opens: u32, pub conv_lists: u32, pub ui_lang: u8,
 }
 
 struct Inner {
@@ -109,6 +114,14 @@ struct Inner {
     card_blocks: Vec<(u16, u16)>,
     tick: Option<u64>,
     text_tools: Vec<String>,
+    // M6
+    convs: ConvStore,
+    conv_title: String,
+    conv_created: u64,
+    conv_model: Option<(String, String)>,
+    ime: ImeJa,
+    ui_lang: u8,
+    ui_lang_hint: u8,
 }
 
 pub struct ChatEngine {
@@ -126,16 +139,28 @@ impl ChatEngine {
         Self::build(secrets, cfg_path, None)
     }
     pub fn with_models(secrets: Arc<dyn SecretStore>, models: Vec<ModelEntry>) -> Arc<Self> { Self::build(secrets, None, Some(models)) }
+    /// Test hook: fixed models plus an app data dir (config, conversations, IME learning).
+    pub fn with_models_in(secrets: Arc<dyn SecretStore>, models: Vec<ModelEntry>, cfg_path: PathBuf) -> Arc<Self> { Self::build(secrets, Some(cfg_path), Some(models)) }
+    /// Test hook: replace the IME (e.g. a missing dictionary).
+    pub fn set_ime(&self, ime: ImeJa) { self.inner.lock().unwrap().ime = ime; }
     fn build(secrets: Arc<dyn SecretStore>, cfg_path: Option<PathBuf>, fixed: Option<Vec<ModelEntry>>) -> Arc<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().thread_name("lba-providers").build().expect("tokio");
         let cfg = BridgeConfig::load(&cfg_path);
-        Arc::new(ChatEngine { inner: Mutex::new(Inner { cfg, models: vec![], list_gen: 0, scanning: false, scan_rx: None, pending_list: None,
+        let e = Arc::new(ChatEngine { inner: Mutex::new(Inner { cfg, models: vec![], list_gen: 0, scanning: false, scan_rx: None, pending_list: None,
             selected: None, history: vec![], blocks: vec![], next_block: 1, next_turn: 1, accepted: BTreeSet::new(), turn: None,
             cut: wrap::metrics::FONT_G9, text_px: wrap::breaker::TEXT_PX, focus: 0, input_seq: 0, err_id: 0, out: vec![], stats: EngineStats::default(), known: vec![],
             conv: 1, mode: Mode::Chat, agent: Arc::new(Mutex::new(AgentSession { mode: Mode::Chat, ..Default::default() })), env: Arc::new(ToolEnv::new(None)), gate: Gate::new(),
-            appr_q: VecDeque::new(), appr_open: None, views: vec![], open_views: vec![], card_blocks: vec![], tick: None, text_tools: vec![] }),
+            appr_q: VecDeque::new(), appr_open: None, views: vec![], open_views: vec![], card_blocks: vec![], tick: None, text_tools: vec![],
+            convs: ConvStore::open(cfg_path.as_ref().map(|p| p.with_file_name("conversations"))), conv_title: String::new(), conv_created: 0, conv_model: None,
+            ime: ImeJa::new(cfg_path.as_ref().and_then(|p| p.parent())), ui_lang: 1, ui_lang_hint: locale_hint() }),
             audit: Arc::new(Audit::new(cfg_path.as_ref().map(|p| p.with_file_name("audit.jsonl")))),
-            rt, secrets, cfg_path, fixed_models: fixed })
+            rt, secrets, cfg_path, fixed_models: fixed });
+        {
+            let mut g = e.inner.lock().unwrap();
+            let first = g.convs.list.first().cloned();
+            match first { Some(c) => load_conv(&mut g, c), None => { let id = g.convs.next_id(); g.conv = id; g.stats.conv = id; } }
+        }
+        e
     }
 
     pub fn secrets(&self) -> Arc<dyn SecretStore> { self.secrets.clone() }
@@ -190,7 +215,7 @@ impl ChatEngine {
                     Some(m) if m.provider.is_none() => (2, m.name.clone()),
                     Some(m) => (0, m.name.clone()),
                 };
-                if st == 0 { g.selected = m; g.stats.selected = Some(short.clone()); if s.mode <= 3 && s.mode != 0 { let m = rom_mode(&mut g, s.mode); g.mode = m; g.stats.mode = m.wire(); } }
+                if st == 0 { g.conv_model = m.as_ref().map(|m| (m.name.clone(), m.endpoint.clone())); g.selected = m; g.stats.selected = Some(short.clone()); if s.mode <= 3 && s.mode != 0 { let m = rom_mode(&mut g, s.mode); g.mode = m; g.stats.mode = m.wire(); } }
                 g.out.push((T_MODEL_SELECTED, am::model_selected(st, s.model_id, s.mode, &short)));
             },
             T_CHAT_SEND => if let Some(c) = ChatSend::decode(p) { self.on_chat(&mut g, c); },
@@ -258,8 +283,15 @@ impl ChatEngine {
             T_FOCUS => if let Some(f) = am::Focus::decode(p) { g.focus = f.focus; g.stats.focus = f.focus; },
             T_CAPS_UPDATE => if let Some(c) = am::Caps::decode(p) {
                 g.cut = c.font_id.min(2); if c.text_px != 0 { g.text_px = c.text_px as i32; }
-                g.out.push((T_CAPS_ACK, am::caps_ack(0, false)));
+                if c.ui_lang <= 2 { g.ui_lang = c.ui_lang; g.stats.ui_lang = c.ui_lang; wrap::substitute::set_ui_lang(c.ui_lang); }
+                let st = g.ime.status(); let hint = g.ui_lang_hint;
+                g.out.push((T_CAPS_ACK, am::caps_ack_m6(0, false, st, hint)));
             },
+            T_KANJI_QUERY => { g.stats.kanji_queries += 1; let o = g.ime.on_query(p); g.out.extend(o); },
+            T_KANJI_COMMIT => { g.stats.kanji_commits += 1; g.ime.on_commit(p); },
+            T_KANJI_CANCEL => g.ime.on_cancel(p),
+            T_CONV_LIST_REQ => { g.stats.conv_lists += 1; let (off, n) = (p.first().copied().unwrap_or(0), p.get(1).copied().unwrap_or(16).clamp(1, 32)); send_conv_list(&mut g, off, n); },
+            T_CONV_OPEN => if p.len() >= 2 { let id = u16::from_le_bytes([p[0], p[1]]); self.open_conv(&mut g, id); },
             _ => return false,
         }
         true
@@ -274,7 +306,7 @@ impl ChatEngine {
         let Some(model) = g.selected.clone().filter(|m| m.provider.is_some()) else {
             g.out.push((T_CHAT_ACCEPT, crate::protocol::msg::chat_accept(c.msg_id, 2, 0, 0)));
             g.err_id += 1; let id = g.err_id;
-            g.out.push((T_ERROR, am::error(id, am::err::NO_MODEL, 0, 0x02 | 0x40, "bridge", "No model selected", "")));
+            g.out.push((T_ERROR, am::error(id, am::err::NO_MODEL, 0, 0x02 | 0x40, "bridge", &l10n(g.ui_lang, Msg::NoModel), "")));
             return;
         };
         if g.turn.is_some() {
@@ -283,6 +315,8 @@ impl ChatEngine {
         }
         let turn_id = g.next_turn; g.next_turn += 1;
         let ub = g.next_block; g.next_block += 1;
+        if g.conv_title.is_empty() { g.conv_title = convs::title_of(&wrap::display_text(&text, &secrets::known_values(self.secrets.as_ref()))); g.conv_created = convs::now_unix(); }
+        g.conv_model = Some((model.name.clone(), model.endpoint.clone()));
         g.out.push((T_CHAT_ACCEPT, crate::protocol::msg::chat_accept(c.msg_id, 0, turn_id, ub)));
         // user block replaces the ROM's local echo
         g.known = secrets::known_values(self.secrets.as_ref());
@@ -314,23 +348,75 @@ impl ChatEngine {
         g.stats.turns_started += 1;
     }
 
+    /// CONV_OPEN: save the current conversation, load the chosen one, reselect its model when
+    /// it is still listed, then CONV_RESET{open} → recent blocks → HIST_DONE.
+    fn open_conv(&self, g: &mut Inner, id: u16) {
+        if g.turn.is_some() { g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::StopFirst)))); return; }
+        g.stats.conv_opens += 1;
+        if id != g.conv {
+            let Some(c) = g.convs.get(id).cloned() else { g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::ChatNotFound)))); return; };
+            deny_all_approvals(g, &self.audit, 3, "conversation switch");
+            persist(g);
+            load_conv(g, c);
+            g.convs.set_current(g.conv);
+            g.agent.lock().unwrap().reset();
+            let m = g.mode; g.agent.lock().unwrap().mode = m;
+            self.audit.log("conv_open", serde_json::json!({"conv": id}));
+        }
+        g.out.push((T_CONV_RESET, am::conv_reset(g.conv, 0)));
+        g.out.push((T_PLAN_RESET, am::plan_reset(1, 0, 0, 0, "")));
+        // remembered model
+        if let Some((name, ep)) = g.conv_model.clone() {
+            let found = g.models.iter().find(|m| m.name == name && m.endpoint == ep && m.provider.is_some()).cloned();
+            match found {
+                Some(m) => {
+                    let changed = g.selected.as_ref().map(|s| s.name != m.name || s.endpoint != m.endpoint).unwrap_or(true);
+                    g.stats.selected = Some(m.name.clone());
+                    g.out.push((T_MODEL_SELECTED, am::model_selected(0, m.model_id, g.mode.wire(), &m.name)));
+                    g.selected = Some(m);
+                    if changed { g.out.push((T_TOAST, am::toast(0, am::trunc(&format!("{}: {}", l10n(g.ui_lang, Msg::ModelRestored), name), 80)))); }
+                }
+                None if g.selected.as_ref().map(|s| s.name != name).unwrap_or(true) => {
+                    g.out.push((T_TOAST, am::toast(0, am::trunc(&format!("{}: {}", l10n(g.ui_lang, Msg::ModelMissing), name), 80))));
+                }
+                None => {}
+            }
+        }
+        let h = am::HistReq { conv_id: g.conv, before_block: 0, max_lines: 60, flags: 0 };
+        send_hist(g, h);
+    }
+
+    /// Desktop: OS/webview locale → CAPS_ACK ui_lang_hint.
+    pub fn set_ui_lang_hint(&self, lang: &str) { self.inner.lock().unwrap().ui_lang_hint = lang_code(lang); }
+    pub fn ime_clear_learning(&self) { self.inner.lock().unwrap().ime.clear_learning(); }
+    pub fn ime_import_skk(&self, text: &str) -> usize { self.inner.lock().unwrap().ime.import_skk(text) }
+    pub fn ime_status(&self) -> u8 { self.inner.lock().unwrap().ime.status() }
+    /// Conversation summaries (id, title, model, updated) for the desktop.
+    pub fn conversations(&self) -> Vec<(u16, String, String, u64)> {
+        let g = self.inner.lock().unwrap();
+        g.convs.list.iter().map(|c| (c.id, c.title.clone(), c.model.as_ref().map(|m| m.0.clone()).unwrap_or_default(), c.updated)).collect()
+    }
+    pub fn current_conv_id(&self) -> u16 { self.inner.lock().unwrap().conv }
+
     fn agent_control(&self, g: &mut Inner, op: u8, arg: u32) {
         use am::agent_op::*;
         match op {
             NEW_CHAT => {
-                if g.turn.is_some() { g.out.push((T_TOAST, am::toast(0, "Stop the agent first"))); return; }
+                if g.turn.is_some() { { let t = l10n(g.ui_lang, Msg::StopFirst); g.out.push((T_TOAST, am::toast(0, &t))); } return; }
                 deny_all_approvals(g, &self.audit, 3, "new chat");
+                persist(g);
                 g.history.clear(); g.blocks.clear(); g.card_blocks.clear(); g.views.clear();
                 g.agent.lock().unwrap().reset();
                 let m = g.mode; g.agent.lock().unwrap().mode = m;
-                g.conv = g.conv.wrapping_add(1).max(1);
+                g.conv_title.clear(); g.conv_created = 0; g.next_block = 1; g.next_turn = 1;
+                g.conv = g.convs.next_id().max(g.conv.wrapping_add(1)).max(1);
                 g.stats.conv = g.conv; g.stats.new_chats += 1;
                 g.out.push((T_CONV_RESET, am::conv_reset(g.conv, 1)));
                 g.out.push((T_PLAN_RESET, am::plan_reset(1, 0, 0, 0, "")));
                 self.audit.log("new_chat", serde_json::json!({"conv": g.conv}));
             }
             UNDO_LAST => {
-                if g.turn.is_some() { g.out.push((T_TOAST, am::toast(0, "Stop the agent first"))); return; }
+                if g.turn.is_some() { { let t = l10n(g.ui_lang, Msg::StopFirst); g.out.push((T_TOAST, am::toast(0, &t))); } return; }
                 let r = { let mut a = g.agent.lock().unwrap(); crate::tools::undo_last(&g.env, &mut a.tools) };
                 let msg = match r { Ok((step, n)) => format!("Reverted {n} file(s) from step {step}"), Err(e) => e };
                 self.audit.log("undo", serde_json::json!({"result": msg}));
@@ -437,6 +523,53 @@ fn rom_mode(g: &mut Inner, m: u8) -> Mode {
         return Mode::Agent;
     }
     want
+}
+
+/// Desktop OS locale → ui_lang hint (0 ko, 1 en, 2 ja; others en). The app may override it
+/// with `set_ui_lang_hint` (webview `navigator.language`).
+pub fn locale_hint() -> u8 {
+    for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(v) = std::env::var(k) { if !v.is_empty() { return lang_code(&v); } }
+    }
+    1
+}
+pub fn lang_code(v: &str) -> u8 { let v = v.to_ascii_lowercase(); if v.starts_with("ko") { 0 } else if v.starts_with("ja") { 2 } else { 1 } }
+
+fn current_conv(g: &Inner) -> Conv {
+    Conv { id: g.conv, title: g.conv_title.clone(), created: g.conv_created, updated: convs::now_unix(), agent: g.mode != Mode::Chat,
+        model: g.conv_model.clone(), history: g.history.clone(), blocks: g.blocks.clone(), next_block: g.next_block, next_turn: g.next_turn }
+}
+fn persist(g: &mut Inner) {
+    if g.history.is_empty() && g.blocks.is_empty() { return; }
+    let c = current_conv(g);
+    g.convs.save(c);
+    g.convs.set_current(g.conv);
+}
+fn load_conv(g: &mut Inner, c: Conv) {
+    g.conv = c.id; g.stats.conv = c.id;
+    g.history = c.history; g.blocks = c.blocks;
+    g.next_block = c.next_block.max(g.blocks.iter().map(|b| b.block_id).max().unwrap_or(0).wrapping_add(1)).max(1);
+    g.next_turn = c.next_turn.max(1);
+    g.conv_title = c.title; g.conv_created = c.created; g.conv_model = c.model;
+    g.card_blocks.clear(); g.views.clear(); g.accepted.clear();
+}
+
+/// CONV_ITEM (0x2B): u8 idx, u8 total, u16 conv_id, u32 updated_unix, u8 flags (b0 agent,
+/// b1 current), str8 title, + M6 trailing str8 model name. The current conversation is always
+/// listed first (even when it is still empty: "New chat").
+fn send_conv_list(g: &mut Inner, off: u8, n: u8) {
+    let mut rows: Vec<Conv> = vec![];
+    let cur = current_conv(g);
+    rows.push(cur);
+    for c in g.convs.list.iter() { if c.id != g.conv { rows.push(c.clone()); } }
+    let total = rows.len().min(255) as u8;
+    for (i, c) in rows.iter().enumerate().skip(off as usize).take(n as usize) {
+        let flags = (c.agent as u8) | if c.id == g.conv { 2 } else { 0 };
+        let model = c.model.as_ref().map(|m| m.0.clone()).unwrap_or_default();
+        let title = if c.title.is_empty() { String::new() } else { c.title.clone() };
+        g.out.push((T_CONV_ITEM, am::W::default().u8(i as u8).u8(total).u16(c.id).u32(c.updated as u32).u8(flags).str8(am::trunc(&title, 60)).str8(am::trunc(&model, 40)).done()));
+    }
+    if (off as usize) >= rows.len() { g.out.push((T_CONV_ITEM, am::W::default().u8(off).u8(total).u16(0).u32(0).u8(0).str8("").str8("").done())); }
 }
 
 fn send_rules(g: &mut Inner) {
@@ -669,6 +802,7 @@ fn poll_turn(g: &mut Inner, audit: &Audit) {
             AgentEvent::Toast(s) => { let s = crate::security::redact::redact(&s, &g.known); g.out.push((T_TOAST, am::toast(0, am::trunc(&s, 80)))); }
             AgentEvent::Usage(n) => t.usage_out = Some(n),
             AgentEvent::Error(e) => t.error = Some(e),
+            AgentEvent::UseTextTools(m) => { if !g.text_tools.contains(&m) { g.text_tools.push(m); } }
             AgentEvent::Done { reason, history, step } => { t.reason = Some(reason); t.step = step; g.history = history; ended = true; break; }
         }
     }
@@ -707,9 +841,10 @@ fn poll_turn(g: &mut Inner, audit: &Audit) {
     if let Some(e) = &t.error {
         if !stopped {
             g.err_id += 1; let id = g.err_id;
-            let (code, text) = match e { ProviderError::Timeout => (am::err::TIMEOUT, "No response from model"), ProviderError::Stall => (am::err::STALL, "Model stopped responding"),
-                ProviderError::Auth => (am::err::AUTH, "Key rejected"), ProviderError::NoKey => (am::err::AUTH, "Add a key on desktop"), ProviderError::Rate => (am::err::RATE, "Rate limited"),
-                ProviderError::Connect(_) => (am::err::NETWORK, "Cannot reach model"), _ => (am::err::PROVIDER, "Provider error") };
+            let (code, msg) = match e { ProviderError::Timeout => (am::err::TIMEOUT, Msg::NoResponse), ProviderError::Stall => (am::err::STALL, Msg::Stalled),
+                ProviderError::Auth => (am::err::AUTH, Msg::KeyRejected), ProviderError::NoKey => (am::err::AUTH, Msg::AddKey), ProviderError::Rate => (am::err::RATE, Msg::RateLimited),
+                ProviderError::Connect(_) => (am::err::NETWORK, Msg::CannotReach), _ => (am::err::PROVIDER, Msg::ProviderError) };
+            let text = l10n(g.ui_lang, msg); let text = text.as_str();
             let src = g.selected.as_ref().map(|m| m.endpoint.clone()).unwrap_or_default();
             let detail = crate::security::redact::redact(&e.to_string(), &g.known);
             g.out.push((T_ERROR, am::error(id, code, t.turn_id, 0x01 | 0x40, &src, text, &detail)));
@@ -726,6 +861,7 @@ fn poll_turn(g: &mut Inner, audit: &Audit) {
     g.out.push((T_TURN_END, am::turn_end(t.turn_id, reason, t.usage_out.unwrap_or(t.tokens), 0, dur)));
     g.out.push((T_STATUS, am::status(t.turn_id, turn_state::IDLE, dur, 0, 0, "")));
     g.stats.turns_ended += 1; g.stats.last_turn_end = Some(reason);
+    persist(g);
     g.stats.last_reply_chars = t.raw.chars().count() as u32;
     g.stats.last_reply_head = crate::security::redact::redact(&t.raw.chars().take(80).collect::<String>(), &g.known);
 }

@@ -31,8 +31,10 @@ static void draw_logo(void)
     text_draw(CANVAS_FIXED, 132, 54, "chat \302\267 agent \302\267 \355\225\234/\346\227\245/EN", &tag, 106);
 }
 
+static u32 s_boot_f; static u8 s_boot_off;
 void boot_enter(void)
 {
+    s_boot_f = 0; s_boot_off = 0;
     g_regs.dispcnt &= (u16)~DCNT_BG0;
     textq_clear();
     oam_shadow_reset();
@@ -61,8 +63,31 @@ void boot_enter(void)
     pk_taskbar(S(STR_HINT_BOOT), ROM_VERSION);
 }
 
+// Offline (boot type, spec §4.12): no bridge within 180 f → "link ○ no partner" and the
+// desktop-app hint inside the WELCOME window, retried every frame by the link layer.
+u8 g_boot_offline_preview;
+static void draw_offline(void)
+{
+    PkRect r = { 64, 91, 142, 33 };
+    pk_rect(r.x, r.y, r.w, r.h, PK_WHITE);
+    u8 m[4] = { PK_RED, PK_RED, PK_RED, PK_RED };
+    pk_icon_map(PK_ICON_LINK, r.x, r.y + 1, m);
+    pk_text(r.x + 11, r.y + 1, S(STR_OFFLINE_NO_PARTNER), FONT_G7, PK_RED, r.w - 12);
+    TextStyle st = { FONT_G7, PK_INK, 0, 0 };
+    const char *t = S(STR_OFFLINE_BOOT); u32 n = 0; while (t[n]) n++;
+    text_draw_wrapped(CANVAS_FIXED, r.x, r.y + 11, r.w, 20, (const u8 *)t, n, &st);
+    pk_text_r(r.x + r.w, r.y + 1, S(STR_OFFLINE_RETRY), FONT_G7, PK_DARK);
+    s_boot_off = 1;
+}
+
 void boot_update(void)
 {
+    s_boot_f++;
+#ifndef TEST_MAILBOX
+    if (!s_boot_off && s_boot_f >= 180 && link_state() != LBA_ST_SESSION) draw_offline();
+#endif
+    if (g_boot_offline_preview && !s_boot_off) draw_offline();
+    if (s_boot_off && link_state() == LBA_ST_SESSION) app_set_scene(SCENE_BOOT);   // back online: plain title
     u16 hit = key_hit();
     if (hit & (KEY_START | KEY_A)) app_set_scene(link_state() == LBA_ST_SESSION ? SCENE_MODELS : SCENE_CHAT);
     else if (hit & KEY_SELECT) app_set_scene(SCENE_SETTINGS);

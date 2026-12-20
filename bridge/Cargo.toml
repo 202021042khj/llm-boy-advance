@@ -40,6 +40,8 @@ similar = "2"
 regex = "1"
 globset = "0.4"
 shell-words = "1"
+fst = "0.4"
+unicode-normalization = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }

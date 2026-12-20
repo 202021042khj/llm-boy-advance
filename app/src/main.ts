@@ -187,6 +187,8 @@ function setupPcTyping(emu: Emu, input: Input) {
     else if (e.code === "Escape") { e.preventDefault(); set(false); }
   });
   document.getElementById("settings-btn")?.addEventListener("click", () => { void invoke("open_settings"); });
+  // M6: desktop locale → first-boot ROM UI language (CAPS_ACK ui_lang_hint)
+  void invoke("set_locale_hint", { lang: navigator.language || "en" }).catch(() => {});
 }
 
 // Keep the last console lines (mGBA/Emscripten print there) for the status report.

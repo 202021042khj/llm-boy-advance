@@ -84,7 +84,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![link_pump, load_rom, startup_config, report_status,
             settings::open_settings, settings::list_providers, settings::rescan, settings::save_endpoint, settings::remove_endpoint,
             settings::set_key, settings::remove_key, settings::ime_commit, settings::ime_compose, settings::ime_key,
-            settings::set_workspace, settings::list_rules, settings::revoke_rule, report_synthetic_input])
+            settings::set_workspace, settings::list_rules, settings::revoke_rule, report_synthetic_input,
+            settings::set_locale_hint, settings::ime_info, settings::ime_clear_learning, settings::ime_import_skk])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

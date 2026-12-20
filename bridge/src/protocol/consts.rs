@@ -119,3 +119,13 @@ pub const T_VIEW_OPEN: u8 = 0x60;
 pub const T_VIEW_INFO: u8 = 0x61;
 pub const T_PAGE_REQ: u8 = 0x62;
 pub const T_TEXT_ROWS: u8 = 0x64;
+
+// M6 IME + conversation list (spec §8 table; §5.10.1 payloads). KANJI_CANCEL has no number in
+// the §8 table: M6 uses 0x37 (next free). CONV_* per §8.8.4.
+pub const T_KANJI_QUERY: u8 = 0x34;
+pub const T_KANJI_CANDIDATES: u8 = 0x35;
+pub const T_KANJI_COMMIT: u8 = 0x36;
+pub const T_KANJI_CANCEL: u8 = 0x37;
+pub const T_CONV_LIST_REQ: u8 = 0x2A;
+pub const T_CONV_ITEM: u8 = 0x2B;
+pub const T_CONV_OPEN: u8 = 0x2C;

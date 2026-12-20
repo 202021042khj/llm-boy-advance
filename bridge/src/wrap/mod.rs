@@ -20,20 +20,24 @@ pub fn display_lines(raw: &str, known: &[String], cut: u8, px: i32) -> Vec<Strin
 }
 
 /// Streaming pipeline for one block.
-pub struct DisplayStream { red: StreamRedactor, para_start: bool, pub wrap: StreamWrapper }
+pub struct DisplayStream { red: StreamRedactor, para_start: bool, pub wrap: StreamWrapper, n_sub: u32, held: String }
 
 impl DisplayStream {
     pub fn new(known: Vec<String>, cut: u8, px: i32) -> Self {
-        DisplayStream { red: StreamRedactor::new(known), para_start: true, wrap: StreamWrapper::new(cut, px) }
+        DisplayStream { red: StreamRedactor::new(known), para_start: true, wrap: StreamWrapper::new(cut, px), n_sub: 0, held: String::new() }
     }
-    fn feed(&mut self, red: String, out: &mut Vec<Append>) {
-        if red.is_empty() { return; }
-        let n = neutralize::neutralize(&substitute::substitute(&red), self.para_start);
-        for c in red.chars() { if c == '\n' { self.para_start = true; } else if c != ' ' { self.para_start = false; } }
-        self.wrap.push(&n, out);
+    fn feed(&mut self, red: String, last: bool, out: &mut Vec<Append>) {
+        let mut red = std::mem::take(&mut self.held) + &red;
+        if !last { let k = substitute::hold_back(&red); self.held = red[k..].to_string(); red.truncate(k); }
+        if !red.is_empty() {
+            let n = neutralize::neutralize(&substitute::substitute_run(&red, &mut self.n_sub), self.para_start);
+            for c in red.chars() { if c == '\n' { self.para_start = true; } else if c != ' ' { self.para_start = false; } }
+            self.wrap.push(&n, out);
+        }
+        if last && self.n_sub > 3 { self.n_sub = 0; self.wrap.push(" \u{2248}", out); }
     }
-    pub fn push(&mut self, raw: &str, out: &mut Vec<Append>) { let r = self.red.push(raw); self.feed(r, out); }
-    pub fn finish(&mut self, out: &mut Vec<Append>) { let r = self.red.finish(); self.feed(r, out); self.wrap.finish(out); }
+    pub fn push(&mut self, raw: &str, out: &mut Vec<Append>) { let r = self.red.push(raw); self.feed(r, false, out); }
+    pub fn finish(&mut self, out: &mut Vec<Append>) { let r = self.red.finish(); self.feed(r, true, out); self.wrap.finish(out); }
 }
 
 #[cfg(test)]

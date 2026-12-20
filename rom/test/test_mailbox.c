@@ -81,6 +81,11 @@ static u8 run(u8 cmd, u32 a0, u32 a1, const u8 *pl, u32 len)
         link_app_on_packet((u8)a0, pl, (u16)len);
         return MB_ST_OK;
     case MB_CMD_PREVIEW:
+        // M6: 3 offline look (boot + chat banner), 4 kanji sheet "online" (no link: the next
+        // LINK_PACKET KANJI_CANDIDATES with qid 1 fills it), 5 both off
+        if (a0 == 3) { g_boot_offline_preview = 1; chat_preview_offline(true); return MB_ST_OK; }
+        if (a0 == 4) { g_kanji_test_online = 1; return MB_ST_OK; }
+        if (a0 == 5) { g_boot_offline_preview = 0; g_kanji_test_online = 0; chat_preview_offline(false); return MB_ST_OK; }
         if (a0 > 2) return MB_ST_BAD_ARG;
         if (a0 == 2) { if (app_scene() != SCENE_CHAT) return MB_ST_WRONG_SCENE; chat_preview_m5(); }
         else settings_preview_m5(a0 == 1);

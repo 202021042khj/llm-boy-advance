@@ -60,6 +60,8 @@ pub fn error(err_id: u16, code: u8, turn: u16, actions: u8, source: &str, text: 
 }
 pub fn toast(kind: u8, text: &str) -> Vec<u8> { W::default().u8(kind).u8(45).str8(text).done() }
 pub fn caps_ack(wrap_mode: u8, rewrap: bool) -> Vec<u8> { vec![wrap_mode, rewrap as u8] }
+/// M6 CAPS_ACK: + u8 ime_ja (0 full, 1 kana_only, 2 off), u8 ui_lang_hint (0 ko, 1 en, 2 ja).
+pub fn caps_ack_m6(wrap_mode: u8, rewrap: bool, ime_ja: u8, ui_lang_hint: u8) -> Vec<u8> { vec![wrap_mode, rewrap as u8, ime_ja, ui_lang_hint] }
 
 pub mod err { pub const TIMEOUT: u8 = 1; pub const STALL: u8 = 2; pub const CTX_FULL: u8 = 3; pub const AUTH: u8 = 4; pub const RATE: u8 = 5; pub const NO_MODEL: u8 = 7; pub const PROVIDER: u8 = 8; pub const NETWORK: u8 = 0x0E; }
 

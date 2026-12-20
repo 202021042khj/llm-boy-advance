@@ -458,3 +458,56 @@ fn rom_cannot_relax_to_agent_edit_without_desktop_opt_in() {
     h.e.on_packet(T_SETTINGS_SET, &[1, 2]);
     assert_eq!(h.e.stats().mode, 2);
 }
+
+// ---------------------------------------------------------------- M6: automatic text fallback
+#[test]
+fn m6_missed_tool_call_heuristic() {
+    use lba_bridge::agent::missed_tool_call;
+    let names = ["read_file", "edit_file", "run_command"];
+    // strong: pseudo-call syntax naming one of our tools
+    assert!(missed_tool_call("main.rs 고쳐줘", "I will call read_file(\"main.rs\") first.", &names));
+    assert!(missed_tool_call("fix it", "{\"name\": \"edit_file\", \"arguments\": {}}", &names));
+    assert!(missed_tool_call("fix it", "Use <function-name>(arguments-json-object) like read_file", &names));
+    // weak: long prose that names a tool, user asked about a file
+    let long = format!("To fix this you could use read_file and then edit_file. {}", "Explanation. ".repeat(120));
+    assert!(missed_tool_call("src/main.rs 고쳐줘", &long, &names));
+    // conservative: a normal answer, or long prose without a file in the request, stays as is
+    assert!(!missed_tool_call("hello", "Hi! How can I help?", &names));
+    assert!(!missed_tool_call("tell me a story", &long, &names));
+    assert!(!missed_tool_call("main.rs 설명해줘", &"This program prints numbers. ".repeat(80), &names));
+}
+
+#[test]
+fn m6_prose_instead_of_tool_call_falls_back_to_text_protocol() {
+    let prose = format!("To do this, call read_file(\"main.rs\") and then edit_file with the change. {}", "More words. ".repeat(20));
+    let steps = vec![
+        MockProvider::say(&prose),                                     // native tools offered, no call
+        MockProvider::say("<tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"main.rs\"}}</tool_call>"),
+        MockProvider::say("main.rs를 읽었어요."),
+    ];
+    let mut h = setup("m6fb", steps, Mode::Agent);
+    h.send("main.rs 읽어줘");
+    assert!(h.finish());
+    let reqs = h.requests();
+    assert!(reqs.len() >= 3, "retried in text mode: {} requests", reqs.len());
+    assert!(!reqs[0].tools.is_empty(), "first request offered native tools");
+    assert!(reqs[1].tools.is_empty() && reqs[1].stop.iter().any(|s| s == "</tool_call>"), "second request is text protocol");
+    assert!(h.all.iter().any(|p| p.0 == T_CARD_UPSERT), "the text-protocol call ran (card)");
+    assert!(h.all.iter().any(|p| p.0 == T_TOAST && String::from_utf8_lossy(&p.1).contains("text tools")));
+    // the model is remembered: the next turn starts in text mode
+    h.send("한 번 더");
+    let t0 = Instant::now();
+    while h.all.iter().filter(|p| p.0 == T_TURN_END).count() < 2 && t0.elapsed() < Duration::from_secs(10) { let o = h.e.poll(); h.all.extend(o); std::thread::sleep(Duration::from_millis(3)); }
+    let reqs = h.requests();
+    assert!(reqs.last().unwrap().tools.is_empty(), "next turn uses the text protocol from the start");
+    assert_f1(&h);
+}
+
+#[test]
+fn m6_good_native_model_is_not_switched() {
+    let steps = vec![MockProvider::call("c1", "read_file", json!({"path": "main.rs"})), MockProvider::say("done")];
+    let mut h = setup("m6native", steps, Mode::Agent);
+    h.send("main.rs 읽어줘");
+    assert!(h.finish());
+    assert!(h.requests().iter().all(|r| !r.tools.is_empty()), "native model keeps native tools");
+}

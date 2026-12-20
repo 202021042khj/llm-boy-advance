@@ -59,3 +59,24 @@ $("#add-ep").addEventListener("submit", async (ev) => {
 $("#rescan").addEventListener("click", async () => { await invoke("rescan"); msg("Rescanning…"); setTimeout(refresh, 1500); });
 void refresh();
 setInterval(refresh, 5000);
+
+// M6: Japanese input (dictionary status, learning reset, SKK import) and the conversation list.
+type Conv = { id: number; title: string; model: string; updated: number };
+async function refreshIme() {
+  try {
+    const r = await invoke<{ ime_ja: string; conversations: Conv[]; current: number }>("ime_info");
+    $("#ime-status").textContent = r.ime_ja === "full" ? "loaded" : "missing (kana only)";
+    const tb = $("#convs tbody"); tb.textContent = "";
+    for (const c of r.conversations) {
+      const tr = document.createElement("tr");
+      for (const v of [String(c.id) + (c.id === r.current ? " •" : ""), c.title || "(empty)", c.model || "—"]) { const td = document.createElement("td"); td.textContent = v; tr.appendChild(td); }
+      tb.appendChild(tr);
+    }
+  } catch (e) { msg(String(e)); }
+}
+$("#ime-clear").addEventListener("click", async () => { await invoke("ime_clear_learning"); msg("Learned conversions cleared"); });
+$("#skk-import").addEventListener("click", async () => {
+  const path = ($("#skk-path") as HTMLInputElement).value;
+  try { const n = await invoke<number>("ime_import_skk", { path }); msg(`Imported ${n} entries`); } catch (e) { msg(String(e)); }
+});
+void refreshIme();
