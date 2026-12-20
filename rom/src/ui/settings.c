@@ -10,7 +10,7 @@
 
 enum { CAT_MODEL, CAT_LANG, CAT_THEME, CAT_AGENT, CAT_LINK, CAT_SOUND, CAT_COUNT };
 enum { T_CYCLE, T_TOGGLE, T_ACTION, T_INFO, T_M5 };
-enum { V_NONE, V_SIZE, V_LANG, V_THEME, V_GAMMA, V_SPEED, V_MOTION, V_SOUND, V_HINTS, V_APPROVALS, V_KB };
+enum { V_NONE, V_SIZE, V_LANG, V_THEME, V_GAMMA, V_SPEED, V_MOTION, V_SOUND, V_HINTS, V_APPROVALS, V_KB, V_BGM };
 #define MAX_ITEMS 5
 
 typedef struct Item { u8 type; u8 var; StrId label; StrId val0; u8 count; StrId desc; u8 arg; } Item;
@@ -35,8 +35,9 @@ static const Cat k_cats[CAT_COUNT] = {
     [CAT_LINK] = { STR_CAT_LINK, PK_ICON_LINK, 2, {
         { T_ACTION, V_NONE,  STR_SETTINGS_LINK_TEST,    STR_VAL_LINK_OPEN,     1, STR_SETTINGS_DESC_LINK_TEST, SCENE_LINK_TEST },
         { T_INFO,   V_NONE,  STR_SETTINGS_LINK_STATUS,  STR_COUNT,             1, STR_COUNT, 0 } } },
-    [CAT_SOUND] = { STR_CAT_SOUND, PK_ICON_SPEAKER, 1, {
-        { T_CYCLE,  V_SOUND, STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,     3, STR_SETTINGS_DESC_SOUND, 0 } } },
+    [CAT_SOUND] = { STR_CAT_SOUND, PK_ICON_SPEAKER, 2, {
+        { T_CYCLE,  V_SOUND, STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,     3, STR_SETTINGS_DESC_SOUND, 0 },
+        { T_TOGGLE, V_BGM,   STR_SETTINGS_BGM,          STR_COUNT,             0, STR_SETTINGS_DESC_BGM, 0 } } },
 };
 
 // M5 Agent items: 0 Mode, 1 Ask before edit (off = Agent-Edit), 2 Ask before run (locked on),
@@ -91,6 +92,7 @@ static u8 *var_ptr(u8 v)
     case V_HINTS:  return &g_set.hints;
     case V_APPROVALS: return &g_set.approvals;
     case V_KB:     return &g_set.kb_start;
+    case V_BGM:    return &g_set.bgm;
     default: { static u8 zero; zero = 0; return &zero; }
     }
 }
@@ -133,7 +135,7 @@ static void draw_item(int i)
     int vw = 0;
     switch (it->type) {
     case T_TOGGLE: {
-        bool on = v == 0;   // hints / motion: 0 = on / full
+        bool on = it->var == V_BGM ? v != 0 : v == 0;   // hints / motion: 0 = on / full; bgm: 1 = on
         pk_toggle(PX + PW - 28, y, on);
         vw = 26;
         break;

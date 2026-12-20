@@ -50,3 +50,31 @@ pub fn snd_approval_repeat(arm: bool) { unsafe { th_snd_approval_repeat(arm as i
 /// (last_id, played, suppressed, register triggers)
 pub fn snd_stats() -> (u16, u16, u16, u16) { let mut o = [0u16; 4]; unsafe { th_snd_stats(o.as_mut_ptr()) }; (o[0], o[1], o[2], o[3]) }
 pub fn snd_reg(addr: u32) -> u16 { unsafe { th_snd_reg(addr) } }
+
+// ---- M7+ BGM sequencer + PSG register write log
+extern "C" {
+    fn th_snd_bgm(song: u8);
+    fn th_snd_bgm_now() -> u32;
+    fn th_snd_log_on(on: i32);
+    fn th_snd_log_take(frame: *mut u32, off: *mut u16, val: *mut u16, max: u32) -> u32;
+    fn th_mus_song(id: u32, loop_f: *mut u32, total_f: *mut u32) -> u32;
+}
+/// BGM ids (rom/gen/music_data.h, file order of assets/music/*.mml).
+pub const BGM_IDLE: u8 = 1;
+pub const BGM_MAIN: u8 = 2;
+pub fn snd_bgm(song: u8) { unsafe { th_snd_bgm(song) } }
+pub fn snd_bgm_now() -> u8 { unsafe { th_snd_bgm_now() as u8 } }
+/// Start (or stop) logging every PSG register write; clears the log.
+pub fn snd_log_on(on: bool) { unsafe { th_snd_log_on(on as i32) } }
+/// One logged register write: frame number (sound_tick count), offset from 0x04000000, value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SndWrite { pub frame: u32, pub off: u16, pub val: u16 }
+/// Drain the write log (call at least every ~4000 frames while logging).
+pub fn snd_log_take() -> Vec<SndWrite> {
+    let max = 65536usize;
+    let (mut f, mut o, mut v) = (vec![0u32; max], vec![0u16; max], vec![0u16; max]);
+    let n = unsafe { th_snd_log_take(f.as_mut_ptr(), o.as_mut_ptr(), v.as_mut_ptr(), max as u32) } as usize;
+    (0..n).map(|i| SndWrite { frame: f[i], off: o[i], val: v[i] }).collect()
+}
+/// (loop frames, total frames) of a BGM song, and the BGM_COUNT.
+pub fn mus_song(id: u8) -> (u32, u32, u32) { let (mut l, mut t) = (0u32, 0u32); let c = unsafe { th_mus_song(id as u32, &mut l, &mut t) }; (l, t, c) }

@@ -77,18 +77,24 @@ void app_settings_save(void)
     volatile u8 *s = SET_SRAM + SET_SRAM_OFF;
     for (u32 i = 0; i < 7 + sizeof(AppSettings); i++) s[i] = b[i];
 }
+// Older records (shorter AppSettings, same SET_VER) load their prefix; newer fields keep
+// their defaults (M7+: bgm was appended, an M6 record still restores everything else).
+#define SET_LEN_MIN 12u
 __attribute__((unused)) static bool settings_load(void)
 {
     volatile u8 *s = SET_SRAM + SET_SRAM_OFF;
     u8 b[8 + sizeof(AppSettings)];
-    for (u32 i = 0; i < 7 + sizeof(AppSettings); i++) b[i] = s[i];
-    if (b[0] != 'L' || b[1] != 'B' || b[2] != 'A' || b[3] != 'S' || b[4] != SET_VER || b[5] != sizeof(AppSettings)) return false;
-    if (crc8(b + 6, sizeof(AppSettings)) != b[6 + sizeof(AppSettings)]) return false;
-    AppSettings t; u8 *d = (u8 *)&t;
-    for (u32 i = 0; i < sizeof(AppSettings); i++) d[i] = b[6 + i];
+    for (u32 i = 0; i < 6; i++) b[i] = s[i];
+    u32 n = b[5];
+    if (b[0] != 'L' || b[1] != 'B' || b[2] != 'A' || b[3] != 'S' || b[4] != SET_VER || n < SET_LEN_MIN || n > sizeof(AppSettings)) return false;
+    for (u32 i = 6; i < 7 + n; i++) b[i] = s[i];
+    if (crc8(b + 6, n) != b[6 + n]) return false;
+    AppSettings t = g_set; u8 *d = (u8 *)&t;
+    for (u32 i = 0; i < n; i++) d[i] = b[6 + i];
     if (t.lang >= UI_LANG_COUNT || t.cut >= FONT_BODY_CUT_COUNT || t.theme >= THEME_COUNT || t.kb_start > 2) return false;
     g_set.lang = t.lang; g_set.lang_set = t.lang_set; g_set.cut = t.cut; g_set.kb_start = t.kb_start;
     g_set.motion = t.motion; g_set.sound = t.sound; g_set.hints = t.hints; g_set.speed = t.speed;
+    g_set.bgm = t.bgm ? 1 : 0;
     app_set_theme(t.theme, t.gamma);
     return true;
 }
@@ -155,6 +161,7 @@ void app_init(void)
     g_set.lang = UI_LANG_EN;
     g_set.motion = 0;
     g_set.sound = 1;
+    g_set.bgm = 0;
     g_set.hints = 0;
     g_set.approvals = 0;
     app_set_theme(THEME_POCKET, GAMMA_EMULATOR);

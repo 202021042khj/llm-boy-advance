@@ -38,6 +38,13 @@ for (const n of names) {
   ck("host: no packet abandoned", host.abandoned === 0, host.abandoned);
   ck("pump errors 0", d.pump.errors === 0, d.pump.errors);
   switch (n) {
+    case "bgm": {
+      // reserved (linktest_publish): b31 BGM playing, b16-30 late main-loop passes, b0-15 sound_tick max cycles
+      const rv = r.reserved >>> 0;
+      ck("BGM playing during the link test", (rv >>> 31) === 1, `reserved ${rv.toString(16)}`);
+      ck("sound_tick max < 4000 cycles", (rv & 0xFFFF) > 0 && (rv & 0xFFFF) < 4000, rv & 0xFFFF);
+    }
+    // falls through: same throughput / RTT bar as the baseline
     case "baseline":
       ck("throughput >= 10 KB/s", kbps >= 10, `${kbps.toFixed(2)} KB/s`);
       ck("throughput < 32 KB/s (sanity)", kbps < 32, kbps);
@@ -102,6 +109,7 @@ for (const n of names) {
       kbps: +kbps.toFixed(3), rtt: { n: r.rttN, min: r.rttMin, max: r.rttMax, avg: +(r.rttSum / Math.max(1, r.rttN)).toFixed(2) },
       isrUsPerWord: +isrUs.toFixed(2), isrCyclesMax: ls.isrCyclesMax, words: ls.wordsTotal,
       siRetry: ls.siRetryTotal, siBurstEnd: ls.siBurstEnd, crcErr: ls.crcErr, naks: ls.naksTx + ls.naksRx, dupRx: ls.dupRx, gapRx: ls.gapRx,
+      bgm: (r.reserved >>> 31) === 1, framesLate: (r.reserved >>> 16) & 0x7FFF, sndTickMax: r.reserved & 0xFFFF,
       rewinds: ls.rewinds, hostRewinds: host.rewinds, statusRejected: ls.statusRejected, hostCrcErr: host.crcErr,
       noisyFlips: sio.noisyFlips, staleRepeats: sio.staleRepeats, stalls: d.pump.stalls, fps: d.fps,
     },

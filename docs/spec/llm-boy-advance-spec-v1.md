@@ -1052,6 +1052,7 @@ A type  ST queue  SEL menu
 | | Typing speed | `Natural / Fast / Instant` | — |
 | | Motion | `Full / Reduced` | — |
 | | Sound | `Off / Quiet / All` | — |
+| | Music (배경 음악) | `On / Off` (기본 Off). SRAM 설정 레코드에 함께 저장 | — |
 | | Hints | `On / Off` | 새 `CAPS.rows` |
 | 입력 | Key repeat | `Slow / Normal / Fast` | — |
 | | Keyboard starts in | `EN / 한 / かな` | — |
@@ -1472,19 +1473,29 @@ ROM은 かな OSK 레이어의 preedit(히라가나 읽기, 최대 32자)를 보
 
 **Reduced motion**(기기 설정 또는 데스크톱 `prefers-reduced-motion`이 `CAPS`/`SETTINGS_CHANGED`로 전달): 슬라이드, 스크롤 이징, 타자기, 마퀴, 링크 점 펄스를 끄고 BLDY 페이드만 남긴다. 스피너는 정적 `…`, 캐럿은 깜빡이지 않는다. 홀드 채움 바는 유지(안전 기능).
 
-**사운드** (PSG만, DirectSound 없음. 같은 소리는 8f 안에 반복하지 않는다)
+**사운드** (PSG만, DirectSound·샘플 없음. 같은 효과음은 8f 안에 반복하지 않는다. 구현 `rom/src/core/sound.c`)
+
+효과음은 하드웨어 볼륨 엔벨로프와 ch1 스윕으로 소리를 풍성하게 만든다. 여러 채널을 쓰는 효과음도 있다. 레벨 규칙은 바뀌지 않았다: Off는 PSG 전원을 끄고, Quiet는 굵게 표시한 3개만 낸다.
 | 이벤트 | 채널/패턴 | 레벨 |
 |---|---|---|
-| 키 클릭 | ch4 노이즈 2f, vol 3 (자동 반복 중 없음) | All |
-| 전송 | ch1 E6→B6 3f+3f | All |
-| 답변 완료 | ch2 G6 4f | All |
-| 도구 완료 | ch4 틱 1f | All |
-| **승인 필요** | ch2 A5 6f, 쉼 4f, A5 6f (10초 뒤 1회 반복) | Quiet+ |
-| 허용 / 거부 | ch1 C6→G6 상승 / G5→C5 하강 | All |
-| 명령 종료 | 0이면 C6-E6-G6 2f씩 / 비0이면 A3 8f | All |
-| **오류** | ch4 노이즈 5f + A2 사각파, 2초에 1회 제한 | Quiet+ |
-| **링크 복구** | 2음 차임 | Quiet+ |
-| 긴 작업(>10초) 완료 | 3음 징글 + `Done in 1m12s` 토스트 | All |
+| 키 클릭 | ch4 노이즈 3f, vol 4에서 감쇠 (자동 반복 중 없음) | All |
+| 전송 | ch1 E6(위로 스윕)→B6, ch2가 3f 뒤 작은 B6 메아리 | All |
+| 답변 완료 | ch2 D6→G6, ch1 D6 받침 | All |
+| 도구 완료 | ch4 틱 2f + ch2 C7 블립 | All |
+| **승인 필요** | ch2 A5 6f, 쉼 4f, A5 12f + ch1 E6 화음 (10초 뒤 1회 반복) | Quiet+ |
+| 허용 / 거부 | ch1 C6→G6→C7 상승 + ch2 E6 / ch1 G5→C5 하강(아래로 스윕) + ch4 둔탁음 | All |
+| 명령 종료 | 0이면 C6-E6-G6 2f씩→C7 + ch2 G6 / 비0이면 ch1 A3 12f 하강 스윕 + ch2 살짝 어긋난 A3(맥놀이) | All |
+| **오류** | ch4 노이즈 8f + ch2 A2 + ch1 A#2 하강 스윕, 2초에 1회 제한 | Quiet+ |
+| **링크 복구** | ch2 E6→A6 차임 + ch1 E7 반짝임 | Quiet+ |
+| 긴 작업(>10초) 완료 | C6-E6-G6-C7 3도 화음 징글 + `Done in 1m12s` 토스트 | All |
+
+**배경 음악(BGM)**: 설정 > 소리 > 배경 음악(`On / Off`, 기본 Off). 사운드 레벨이 Off가 아닐 때만 재생한다(Quiet에서도 재생).
+- 곡: 부팅·설정·모델 선택 등 채팅 밖 화면은 메인 테마 `Pocket Sunrise`(D장조, 150 BPM, 1마디 도입 + 16마디 루프 25.6초). 채팅 화면은 잔잔한 대기 루프 `Quiet Desk`(F장조, 80 BPM, 12마디 36초 루프). 두 곡 모두 이 프로젝트를 위해 새로 작곡했다.
+- 원본: `assets/music/*.mml`(MML 비슷한 텍스트). 빌드 때 `node tools/musgen`이 `rom/gen/music_data.{c,h}`로 바꾼다(마디 길이·루프 위치·채널 길이 검사).
+- 재생기: 채널 1–4(사각파 2, 웨이브 1, 노이즈 드럼 1). 듀티, 하드웨어 볼륨 엔벨로프, 게이트(음 길이 비율), 루프 지점. VBlank마다 메인 루프에서 1번 진행하고, 레지스터는 음이 바뀔 때만 쓴다. 타이머·DMA·IRQ를 쓰지 않는다.
+- 우선순위: 효과음이 자기가 쓰는 채널을 잠시 가져간다. BGM은 그동안에도 박자를 계속 센다. 효과음이 끝나면 그 채널에 아직 울리는 BGM 음을 다시 낸다(남은 길이 4f 이상일 때). 아니면 다음 음까지 조용히 둔다.
+- 예산: ROM 약 5.3KB(코드 + 효과음·곡 표), IWRAM 상태 178B, `sound_tick` 최악 약 3,150 사이클/프레임(약 1.1%). T7에서 BGM을 켜도 처리량과 RTT는 기준과 같다(`docs/m1/budget-report.md`).
+- 미리 듣기: `docs/sound/`(오프라인 PSG 모델로 렌더한 WAV).
 
 ---
 

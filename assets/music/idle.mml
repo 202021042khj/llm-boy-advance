@@ -1,0 +1,27 @@
+# LLM Boy Advance - idle / waiting loop (chat screen). Original composition for this project.
+# Calm and sparse: soft melody, slow harp arpeggios, a quiet wave bass, a shaker from bar 5.
+id    idle
+title Quiet Desk
+tempo 80
+measure 4/4
+
+inst mel  sq    duty=2 vol=8 env=-7 gate=0.95
+inst harp sq    duty=2 vol=5 env=-3 gate=0.9
+inst sub  wave  wave=soft level=2 gate=0.97
+inst shk  noise scale=6
+
+# F major, 12 bars: F Am Bb C | Dm Bb Gm C | F Dm Bb-C F
+1: @mel l4 L o5 c2 o4 a f | o4 e4. f8 g a | o4 b-2 o5 d c | o4 g2. r |
+1:   o4 a4. b-8 o5 c d | o5 f2 e d | o5 d c8 o4 b-8 a g | o4 g4. a8 g2 |
+1:   o4 f a o5 c f | o5 e4. d8 c2 | o4 b- o5 d c o4 b- | o4 a1 |
+
+2: @harp l8 L o3 f o4 c f a o5 c o4 a f c | o3 a o4 e a o5 c e c o4 a e |
+2:   o3 b- o4 f b- o5 d f d o4 b- f | o3 c g o4 c e g e c o3 g |
+2:   o3 d a o4 d f a f d o3 a | o3 b- o4 f b- o5 d f d o4 b- f |
+2:   o3 g o4 d g b- o5 d o4 b- g d | o3 c g o4 c e g e c o3 g |
+2:   o3 f o4 c f a o5 c o4 a f c | o3 d a o4 d f a f d o3 a |
+2:   o3 b- o4 f b- o5 d o3 c g o4 c e | o3 f o4 c f a o5 c o4 a f c |
+
+3: @sub l1 L o2 f | a | b- | c | d | b- | g | c | f | d | b-2 c2 | f |
+
+4: @shk l4 L r1 | r1 | r1 | r1 | [r h r h |]8

@@ -32,6 +32,8 @@
 --   op = "shot"      name = golden name (unique over all scenes) -> <name>.png
 --   op = "expect"    counter = LbaTestCounters field, cmp = == <= < >= >, value
 --   op = "snapshot"  MB_CMD_SNAPSHOT (counters copied into mailbox.snap)
+--   op = "psg_trace" n = frames, file = name: every frame, one line of the readable PSG
+--                    registers (hex, 0x60 62 68 70 72 78 7C 80) -> <file> (M7+ BGM cross-check)
 -- timeout_frames bounds the whole scene (boot wait included); exceeding it
 -- fails the scene with a timeout.
 
@@ -59,7 +61,7 @@ local TC_FIELDS = {
   {"dirty_pending", 0x2A, 2}, {"commit_vcount_start", 0x2C, 2},
   {"commit_vcount_end", 0x2E, 2}, {"scene", 0x30, 4}, {"busy", 0x34, 4},
   -- M7 sound: last SndId, sounds played, sounds suppressed (level / 8f rule / error gap)
-  {"snd_last", 0x38, 2}, {"snd_played", 0x3A, 2}, {"snd_suppressed", 0x3C, 4},
+  {"snd_last", 0x38, 2}, {"snd_played", 0x3A, 2}, {"snd_suppressed", 0x3C, 2}, {"snd_tick_max", 0x3E, 2},
 }
 local TC = {}
 for _, f in ipairs(TC_FIELDS) do TC[f[1]] = f end
@@ -349,6 +351,19 @@ function lba_run(scene)
 
   OPS.snapshot = function(s)
     return run_cmd("SNAPSHOT", 0, 0, nil, 0)
+  end
+
+  local PSG_REGS = {0x60, 0x62, 0x68, 0x70, 0x72, 0x78, 0x7C, 0x80}
+  OPS.psg_trace = function(s)
+    if st.lines == nil then st.lines = {} end
+    local parts = {}
+    for i, r in ipairs(PSG_REGS) do parts[i] = string.format("%04x", emu:read16(0x04000000 + r)) end
+    st.lines[#st.lines + 1] = table.concat(parts, " ")
+    if #st.lines >= (s.n or 1) then
+      write_file(s.file or "psg_trace.txt", table.concat(st.lines, "\n") .. "\n")
+      return "done"
+    end
+    return "wait"
   end
 
   OPS.wait_idle = function(s)

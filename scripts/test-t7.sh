@@ -13,6 +13,8 @@ cfg() { # cfg <name> -> sets P (profile), S (seconds), K (keys)
   K="$KEYS_LT"
   case "$1" in
     baseline)   P="";                 S=18 ;;
+    # M7+: baseline with Settings > Sound > Music turned on first (main theme plays during the test)
+    bgm)        P="";                 S=18; K="60:SELECT;90:DOWN*2;115:RIGHT;140:A;165:DOWN;190:A;215:B;240:LEFT;270:A;340:A" ;;
     rp2040)     P="rp2040:1@0";       S=18 ;;
     slow-slave) P="slow-slave:7@0";   S=22 ;;
     noisy)      P="noisy:11@0";       S=30; K="$KEYS_LT;1000:A" ;;
@@ -22,7 +24,7 @@ cfg() { # cfg <name> -> sets P (profile), S (seconds), K (keys)
     *) echo "unknown profile $1" >&2; exit 2 ;;
   esac
 }
-names=("$@"); [ ${#names[@]} -eq 0 ] && names=(baseline rp2040 slow-slave noisy stale unplug host-stall)
+names=("$@"); [ ${#names[@]} -eq 0 ] && names=(baseline bgm rp2040 slow-slave noisy stale unplug host-stall)
 # The app exits after LBA_STATUS, but `tauri dev` can leave vite (port 1420) behind.
 cleanup() {
   pkill -f "$repo/app/src-tauri/target/debug/llm-boy-advance" 2>/dev/null

@@ -22,9 +22,11 @@ typedef struct AppSettings {
     u8 agent_mode;  // M5: 0 Chat, 1 Agent, 2 Agent-Edit, 3 Plan (SETTINGS_SET key 1)
     u8 kb_start;    // M6: OSK layer the keyboard opens with (0 EN, 1 한, 2 かな)
     u8 lang_set;    // M6: 1 once the language was chosen (SRAM) or taken from CAPS_ACK ui_lang_hint
+    u8 bgm;         // M7+: 0 off (default), 1 on - chiptune BGM (Settings > Sound > Music)
 } AppSettings;
 
 extern AppSettings g_set;
+extern u32 g_frames_late;   // main.c
 
 #define APP_TITLE_MAX 48
 extern char g_title[APP_TITLE_MAX + 1];

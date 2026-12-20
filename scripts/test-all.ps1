@@ -39,7 +39,7 @@ $vramPattern = '\b(MEM_VRAM|MEM_PAL|MEM_OAM|vid_mem|m3_mem|m4_mem|tile_mem|tile8
 
 if (-not $SkipBuild) {
     Step "asset generators" {
-        foreach ($t in "fontconv", "palgen", "strgen") {
+        foreach ($t in "fontconv", "palgen", "strgen", "musgen") {
             Write-Host "== node tools/$t"
             node "tools/$t"; if ($LASTEXITCODE -ne 0) { throw "tools/$t failed" }
         }

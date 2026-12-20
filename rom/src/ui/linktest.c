@@ -6,6 +6,7 @@
 // Results are published every frame at LINKTEST_RESULT_ADDR for LBA_STATUS.
 #include "app/app.h"
 #include "link/link.h"
+#include "core/sound.h"
 
 #define RTT_N        16
 #define RTT_LEN      16
@@ -24,7 +25,7 @@ typedef struct LinkTestResult {
     u32 magic, version, size, phase;
     u32 rtt_n, rtt_min, rtt_max, rtt_sum, rtt_timeouts;
     u32 tput_bytes, tput_frames, tput_bps, tput_tx_bytes, echo_bad, runs;
-    u32 chat_queued, frame, reserved;
+    u32 chat_queued, frame, reserved;   // reserved: BGM check, see linktest_publish
     LinkStats ls;
 } LinkTestResult;
 
@@ -201,6 +202,10 @@ void linktest_publish(void)
     r->tput_bps = fr ? (u32)((u64)s_tput_bytes * FPS_X1000 / (fr * 1000u)) : 0;
     r->tput_tx_bytes = s_tput_tx; r->echo_bad = s_bad; r->runs = s_runs;
     r->chat_queued = s_chat_q; r->frame = g_frame;
+    // M7+ BGM check (T7 "bgm" profile): b31 BGM playing, b16-30 late main-loop passes, b0-15 sound_tick max cycles
+    const SndStats *ss = sound_stats();
+    u32 late = g_frames_late > 0x7FFF ? 0x7FFF : g_frames_late;
+    r->reserved = (ss->bgm ? 0x80000000u : 0) | late << 16 | ss->tick_max;
     const u32 *src = (const u32 *)ls;
     volatile u32 *dst = (volatile u32 *)&r->ls;
     for (u32 i = 0; i < sizeof(LinkStats) / 4; i++) dst[i] = src[i];

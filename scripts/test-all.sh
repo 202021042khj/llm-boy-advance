@@ -36,7 +36,7 @@ vram_grep() {
   echo "ok: only rom/src/gfx/commit.c touches VRAM/OAM/PAL/display IO"
 }
 
-gen_assets() { for t in fontconv palgen strgen; do echo "== node tools/$t"; node "tools/$t" || return 1; done; }
+gen_assets() { for t in fontconv palgen strgen musgen; do echo "== node tools/$t"; node "tools/$t" || return 1; done; }
 
 if [ $skip_build = 0 ]; then
   step "asset generators" gen_assets

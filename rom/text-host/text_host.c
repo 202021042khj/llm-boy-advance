@@ -52,3 +52,28 @@ void th_snd_tick(u32 n) { while (n--) sound_tick(); }
 void th_snd_approval_repeat(int arm) { sound_approval_repeat(arm != 0); }
 void th_snd_stats(u16 *out4) { const SndStats *s = sound_stats(); out4[0] = s->last_id; out4[1] = s->played; out4[2] = s->suppressed; out4[3] = s->triggers; }
 u16 th_snd_reg(u32 addr) { return g_snd_host_regs[(addr - 0x60) >> 1]; }
+
+// ---- M7+ BGM (sound_bgm) + register write log (every SNDW with its frame number)
+#include "music_data.h"
+typedef struct SndLogW { u32 frame; u16 off, val; } SndLogW;
+extern SndLogW g_snd_log[];
+extern u32 g_snd_log_n;
+extern u8 g_snd_log_on;
+void th_snd_bgm(u8 song) { sound_bgm(song); }
+u32 th_snd_bgm_now(void) { return sound_stats()->bgm; }
+void th_snd_log_on(int on) { g_snd_log_on = (u8)(on != 0); g_snd_log_n = 0; }
+// Copies up to max entries (frame, off, val) and clears the log. Returns the count.
+u32 th_snd_log_take(u32 *frame, u16 *off, u16 *val, u32 max)
+{
+    u32 n = g_snd_log_n < max ? g_snd_log_n : max;
+    for (u32 i = 0; i < n; i++) { frame[i] = g_snd_log[i].frame; off[i] = g_snd_log[i].off; val[i] = g_snd_log[i].val; }
+    g_snd_log_n = 0;
+    return n;
+}
+// song info: loop / total frames (0 for an unknown id). Returns BGM_COUNT.
+u32 th_mus_song(u32 id, u32 *loop_f, u32 *total_f)
+{
+    *loop_f = *total_f = 0;
+    if (id > 0 && id < BGM_COUNT) { *loop_f = k_mus_song[id].loop_frames; *total_f = k_mus_song[id].total_frames; }
+    return BGM_COUNT;
+}
