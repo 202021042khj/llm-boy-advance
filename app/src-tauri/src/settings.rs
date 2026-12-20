@@ -138,7 +138,8 @@ pub fn ime_info(window: WebviewWindow, link: State<'_, LinkState>) -> Result<ser
     only(&window, "settings")?;
     let e = link.engine.as_ref().ok_or("no engine")?;
     let convs: Vec<serde_json::Value> = e.conversations().into_iter().take(50).map(|(id, t, m, u)| serde_json::json!({"id": id, "title": t, "model": m, "updated": u})).collect();
-    Ok(serde_json::json!({ "ime_ja": match e.ime_status() { 0 => "full", _ => "kana_only" }, "conversations": convs, "current": e.current_conv_id() }))
+    Ok(serde_json::json!({ "ime_ja": match e.ime_status() { 0 => "full", _ => "kana_only" }, "conversations": convs, "current": e.current_conv_id(),
+        "workspace": e.config().workspace, "logs": crate::link::config_dir().join("logs").to_string_lossy() }))
 }
 #[tauri::command]
 pub fn ime_clear_learning(window: WebviewWindow, link: State<'_, LinkState>) -> Result<(), String> {

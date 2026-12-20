@@ -29,12 +29,20 @@
     <table id="cloud"><thead><tr><th>Provider</th><th>Key</th><th></th></tr></thead><tbody></tbody></table>
     <h2>Models <button id="rescan" type="button">Rescan</button></h2>
     <table id="models"><thead><tr><th>Model</th><th>Endpoint</th></tr></thead><tbody></tbody></table>
+    <h2>Agent workspace</h2>
+    <p class="muted">The agent reads and edits files only inside this folder. Session rules reset when it changes.</p>
+    <form class="row" id="ws-form">
+      <input id="ws-path" placeholder="/Users/me/projects/demo" size="44" autocomplete="off" />
+      <button type="submit">Set workspace</button> <button id="ws-clear" type="button">Clear</button>
+    </form>
+    <p>Current: <code id="ws-cur">…</code></p>
     <h2>Japanese input</h2>
     <p>Dictionary: <span id="ime-status">…</span>. Learned conversions stay on this computer (<code>ja_user_dict.tsv</code>).</p>
     <p><button id="ime-clear" type="button">Clear learned conversions</button></p>
     <p><input id="skk-path" placeholder="/path/to/SKK-JISYO (UTF-8)" size="40"> <button id="skk-import" type="button">Import SKK dictionary</button></p>
     <h2>Conversations</h2>
     <table id="convs"><thead><tr><th>#</th><th>Title</th><th>Model</th></tr></thead><tbody></tbody></table>
+    <p class="muted">Logs and crash reports: <code id="logs-dir">…</code></p>
     <div id="msg"></div>
     <script type="module" src="/src/settings.ts"></script>
   </body>

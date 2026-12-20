@@ -64,7 +64,9 @@ setInterval(refresh, 5000);
 type Conv = { id: number; title: string; model: string; updated: number };
 async function refreshIme() {
   try {
-    const r = await invoke<{ ime_ja: string; conversations: Conv[]; current: number }>("ime_info");
+    const r = await invoke<{ ime_ja: string; conversations: Conv[]; current: number; workspace: string | null; logs: string }>("ime_info");
+    $("#ws-cur").textContent = r.workspace ?? "not set";
+    $("#logs-dir").textContent = r.logs;
     $("#ime-status").textContent = r.ime_ja === "full" ? "loaded" : "missing (kana only)";
     const tb = $("#convs tbody"); tb.textContent = "";
     for (const c of r.conversations) {
@@ -80,3 +82,16 @@ $("#skk-import").addEventListener("click", async () => {
   try { const n = await invoke<number>("ime_import_skk", { path }); msg(`Imported ${n} entries`); } catch (e) { msg(String(e)); }
 });
 void refreshIme();
+
+// M7: agent workspace (first-run setup; spec M7 criterion 2). No folder dialog plugin: a path field.
+$("#ws-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const path = ($("#ws-path") as HTMLInputElement).value.trim();
+  if (!path) return;
+  try { const root = await invoke<string>("set_workspace", { path }); msg(`Workspace: ${root}`); } catch (e) { msg(String(e)); }
+  void refreshIme();
+});
+$("#ws-clear").addEventListener("click", async () => {
+  try { await invoke<string>("set_workspace", { path: null }); msg("Workspace cleared"); } catch (e) { msg(String(e)); }
+  void refreshIme();
+});

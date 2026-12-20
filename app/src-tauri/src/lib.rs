@@ -16,13 +16,15 @@ fn link_pump(request: Request<'_>, link: State<'_, LinkState>) -> Result<Respons
     Ok(Response::new(link::encode_words(&rx)))
 }
 
-/// ROM bytes for the emulator page. Path: $LBA_ROM, else <repo>/rom/llm-boy-advance.gba
-/// (resolved from the crate dir at compile time; dev-only until M4 packaging).
+/// ROM bytes for the emulator page. Path: $LBA_ROM, else the bundled resource
+/// (`bundle.resources`, M7), else <repo>/rom/llm-boy-advance.gba (dev builds; resolved from
+/// the crate dir at compile time).
 #[tauri::command]
-fn load_rom() -> Result<Response, String> {
-    let path = std::env::var("LBA_ROM").unwrap_or_else(|_| {
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../rom/llm-boy-advance.gba").to_string()
-    });
+fn load_rom(app: tauri::AppHandle) -> Result<Response, String> {
+    use tauri::Manager;
+    let path = std::env::var("LBA_ROM").ok()
+        .or_else(|| app.path().resource_dir().ok().map(|d| d.join("llm-boy-advance.gba")).filter(|p| p.exists()).map(|p| p.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../../rom/llm-boy-advance.gba").to_string());
     std::fs::read(&path).map(Response::new).map_err(|e| format!("load_rom {path}: {e}"))
 }
 
@@ -48,7 +50,7 @@ fn startup_config() -> serde_json::Value {
     // M4: LBA_INPUT="frame:text|frame:text" types text through the PC-input path (ime_commit).
     let input = std::env::var("LBA_INPUT").unwrap_or_default();
     serde_json::json!({ "reportSecs": secs, "reportExit": exit, "romResultAddr": rom_result_addr,
-        "sioProfile": profile, "keys": keys, "input": input })
+        "sioProfile": profile, "keys": keys, "input": input, "soak": std::env::var_os("LBA_SOAK").is_some() })
 }
 
 /// Prints `LBA_STATUS {json}` (frontend fields + Rust link counters) to stdout.
@@ -67,6 +69,23 @@ fn report_status(app: tauri::AppHandle, link: State<'_, LinkState>, mut status: 
     }
 }
 
+/// M7 soak sample (LBA_SOAK=1): prints `LBA_SOAK {json}` with the Rust link counters added.
+#[tauri::command]
+fn soak_sample(link: State<'_, LinkState>, mut sample: serde_json::Value) {
+    if let Some(o) = sample.as_object_mut() {
+        let snap = link.snapshot();
+        let proto = &snap["proto"];
+        o.insert("link".into(), serde_json::json!({
+            "pending": snap["pending"], "pumps": snap["pumps"], "inSession": proto["inSession"], "lost": proto["lost"],
+            "epoch": proto["epoch"], "hostSession": proto["hostSession"], "linkLost": proto["app"]["linkLost"],
+            "sessionsNew": proto["app"]["sessionsNew"], "sessionsResumed": proto["app"]["sessionsResumed"], "host": proto["host"],
+        }));
+    }
+    println!("LBA_SOAK {sample}");
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+}
+
 /// Webview saw a synthetic (`!isTrusted`) key/pointer event on a joypad key. Never
 /// approves anything: it only makes Rust re-issue an open approval with a new req_id.
 #[tauri::command]
@@ -79,13 +98,18 @@ pub const TAURI_COMMANDS: &str = env!("LBA_TAURI_COMMANDS");
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // M7: crash files + rolled app log in <app data>/logs (keys are redacted, never logged).
+    let logs = link::config_dir().join("logs");
+    lba_bridge::security::logroll::install_panic_hook(logs.clone());
+    lba_bridge::security::logroll::RollingLog::new(&logs, "app")
+        .line(&format!("start v{} {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
     tauri::Builder::default()
         .manage(LinkState::new())
         .invoke_handler(tauri::generate_handler![link_pump, load_rom, startup_config, report_status,
             settings::open_settings, settings::list_providers, settings::rescan, settings::save_endpoint, settings::remove_endpoint,
             settings::set_key, settings::remove_key, settings::ime_commit, settings::ime_compose, settings::ime_key,
             settings::set_workspace, settings::list_rules, settings::revoke_rule, report_synthetic_input,
-            settings::set_locale_hint, settings::ime_info, settings::ime_clear_learning, settings::ime_import_skk])
+            settings::set_locale_hint, soak_sample, settings::ime_info, settings::ime_clear_learning, settings::ime_import_skk])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

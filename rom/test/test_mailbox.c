@@ -2,6 +2,7 @@
 #ifdef TEST_MAILBOX
 #include "app/app.h"
 #include "link/link.h"
+#include "core/sound.h"
 
 EWRAM_BSS volatile LbaTestMailbox  lba_test_mailbox;
 EWRAM_BSS volatile LbaTestCounters lba_test_counters;
@@ -79,6 +80,13 @@ static u8 run(u8 cmd, u32 a0, u32 a1, const u8 *pl, u32 len)
     case MB_CMD_LINK_PACKET:
         if (a0 > 0xFF) return MB_ST_BAD_ARG;
         link_app_on_packet((u8)a0, pl, (u16)len);
+        return MB_ST_OK;
+    case MB_CMD_SOUND:
+        // M7: arg1 = Settings > Sound level (0 off, 1 quiet, 2 all), arg0 = SndId to play (0 none).
+        // Result in counters reserved[0] (last id | played << 16) and reserved[1] (suppressed).
+        if (a1 > 2 || a0 >= SND_COUNT) return MB_ST_BAD_ARG;
+        g_set.sound = (u8)a1; sound_set_level((u8)a1);
+        if (a0) sound_play((u8)a0);
         return MB_ST_OK;
     case MB_CMD_PREVIEW:
         // M6: 3 offline look (boot + chat banner), 4 kanji sheet "online" (no link: the next

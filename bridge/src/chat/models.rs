@@ -67,7 +67,25 @@ pub async fn scan(cfg: &BridgeConfig, secrets: Arc<dyn SecretStore>) -> Vec<Mode
     // ko/en/ja text in small chunks. Never enabled unless the env var is set.
     // M5 (LBA_MOCK_AGENT=1): scripted agent model for scripts/test-m5-live.sh --mock:
     // read_file hello.txt → edit_file (asks for approval) → final text.
-    if std::env::var_os("LBA_MOCK_AGENT").is_some() {
+    // M7 (LBA_MOCK_SOAK=1): soak model for scripts/test-m7-soak.sh. Every turn: read_file →
+    // edit_file (approval) → a long streamed answer; the script repeats forever.
+    if std::env::var_os("LBA_MOCK_SOAK").is_some() {
+        use crate::providers::mock::MockProvider;
+        let text = "소크 테스트 응답입니다. 스트리밍과 에이전트 도구를 계속 돌립니다. Soak test reply: streaming text while the agent keeps working. \
+                    ソークテストの応答です。".repeat(4);
+        let mut p = MockProvider::scripted(vec![
+            MockProvider::call("s1", "read_file", serde_json::json!({"path": "hello.txt"})),
+            MockProvider::call("s2", "edit_file", serde_json::json!({"path": "hello.txt", "old_string": "hello", "new_string": "hullo"})),
+            MockProvider::say_chunked(&text, 6),
+            MockProvider::call("s3", "read_file", serde_json::json!({"path": "hello.txt"})),
+            MockProvider::call("s4", "edit_file", serde_json::json!({"path": "hello.txt", "old_string": "hullo", "new_string": "hello"})),
+            MockProvider::say_chunked(&text, 6),
+        ]);
+        p.cycle = true;
+        p.delay = std::time::Duration::from_millis(40);
+        push(ModelEntry { model_id: 0, name: "mock-soak (test)".into(), detail: "scripted soak".into(), endpoint: "mock".into(), addr: String::new(),
+            runtime: 7, flags: F_LOCAL | F_ONLINE, provider: Some(Arc::new(p)), local: true }, &mut out);
+    } else if std::env::var_os("LBA_MOCK_AGENT").is_some() {
         use crate::providers::mock::MockProvider;
         let p = MockProvider::scripted(vec![
             MockProvider::call("m1", "read_file", serde_json::json!({"path": "hello.txt"})),

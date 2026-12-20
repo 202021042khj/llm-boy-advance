@@ -2,3 +2,4 @@
 pub mod redact;
 pub mod secrets;
 pub mod audit;
+pub mod logroll;

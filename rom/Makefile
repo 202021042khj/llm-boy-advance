@@ -25,6 +25,20 @@ include $(DEVKITARM)/gba_rules
 #---------------------------------------------------------------------------------
 TEST		?= 0
 
+#---------------------------------------------------------------------------------
+# ROM header slots (spec §11.4, open items #27/#28). Replaceable; no Nintendo marks.
+#   HEADER_LOGO=zero (default, distribution + emulator): header 0x04-0x9F is all zero.
+#                    mGBA boots without the BIOS logo check.
+#   HEADER_LOGO=fill: gbafix writes the BIOS boot bitmap. Real-hardware flashing only,
+#                    built locally by the user; never distributed.
+#---------------------------------------------------------------------------------
+HEADER_LOGO	?= zero
+LBA_TITLE	?= LLMBA
+LBA_CODE	?= 0LBA
+LBA_MAKER	?= 00
+LBA_VERSION	?= 1
+export HEADER_LOGO LBA_TITLE LBA_CODE LBA_MAKER LBA_VERSION
+
 ifeq ($(TEST),1)
 TARGET		:= llm-boy-advance-test
 BUILD		:= build-test
@@ -165,6 +179,19 @@ else
 #---------------------------------------------------------------------------------
 
 $(OUTPUT).gba	:	$(OUTPUT).elf
+
+# Overrides gba_rules' %.gba: same objcopy + gbafix, then the logo policy (HEADER_LOGO).
+# The header complement (0xBD) covers 0xA0-0xBC only, so zeroing 0x04-0x9F keeps it valid.
+%.gba: %.elf
+	$(SILENTCMD)$(OBJCOPY) -O binary $< $@
+	@echo built ... $(notdir $@)
+	$(SILENTCMD)gbafix $@ -t$(LBA_TITLE) -c$(LBA_CODE) -m$(LBA_MAKER) -r$(LBA_VERSION)
+ifeq ($(HEADER_LOGO),zero)
+	$(SILENTCMD)dd if=/dev/zero of=$@ bs=1 seek=4 count=156 conv=notrunc status=none
+	@echo header logo 0x04-0x9F zeroed
+else ifneq ($(HEADER_LOGO),fill)
+	$(error HEADER_LOGO must be zero or fill)
+endif
 
 $(OUTPUT).elf	:	$(OFILES)
 

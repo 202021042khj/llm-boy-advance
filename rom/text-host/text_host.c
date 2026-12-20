@@ -42,3 +42,13 @@ int th_hangul_type(const u32 *keys, int n, u8 *out)
     return o;
 }
 u32 th_kana_modify(u32 cp, u8 mod) { return kana_modify(cp, mod); }
+
+// ---- M7 sound (rom/src/core/sound.c): host register array + stats
+#include "core/sound.h"
+extern u16 g_snd_host_regs[0x50];
+void th_snd_level(u8 l) { sound_set_level(l); }
+int th_snd_play(u8 id) { return sound_play(id) ? 1 : 0; }
+void th_snd_tick(u32 n) { while (n--) sound_tick(); }
+void th_snd_approval_repeat(int arm) { sound_approval_repeat(arm != 0); }
+void th_snd_stats(u16 *out4) { const SndStats *s = sound_stats(); out4[0] = s->last_id; out4[1] = s->played; out4[2] = s->suppressed; out4[3] = s->triggers; }
+u16 th_snd_reg(u32 addr) { return g_snd_host_regs[(addr - 0x60) >> 1]; }

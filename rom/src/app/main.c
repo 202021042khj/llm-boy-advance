@@ -4,6 +4,7 @@
 #include <tonc_memmap.h>
 #include "app/app.h"
 #include "link/link.h"
+#include "core/sound.h"
 
 int main(void)
 {
@@ -18,6 +19,8 @@ int main(void)
         gfx_vblank_commit();
         key_poll();
         test_mailbox_poll();
+        sound_set_level(g_set.sound);   // M7: Settings > Sound (0 off powers the PSG down)
+        sound_tick();
         link_update();
         app_update();
         chat_net_update();

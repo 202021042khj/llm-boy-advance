@@ -18,13 +18,15 @@ pub struct MockProvider {
     pub seen: Arc<Mutex<Vec<ChatRequest>>>,
     /// M5: reject native tools like a model without tool calling (text-protocol fallback).
     pub no_tools: bool,
+    /// M7 soak: scripted steps repeat forever (a popped step goes to the back).
+    pub cycle: bool,
 }
 
 impl MockProvider {
     pub fn text(s: &str, chunk_chars: usize, delay_ms: u64) -> Self {
         let cs: Vec<char> = s.chars().collect();
         MockProvider { chunks: cs.chunks(chunk_chars.max(1)).map(|c| c.iter().collect()).collect(), delay: Duration::from_millis(delay_ms), fail: None,
-            script: None, seen: Arc::default(), no_tools: false }
+            script: None, seen: Arc::default(), no_tools: false, cycle: false }
     }
     /// Scripted agent model: each element is one model call's stream.
     pub fn scripted(steps: Vec<Vec<StreamEvent>>) -> Self {
@@ -35,6 +37,13 @@ impl MockProvider {
     /// Helper: one native tool call step.
     pub fn call(id: &str, name: &str, args: serde_json::Value) -> Vec<StreamEvent> {
         vec![StreamEvent::ToolCallDone { index: Some(0), id: Some(id.into()), name: name.into(), args, meta: None }, StreamEvent::Done(StopReason::ToolUse)]
+    }
+    /// M7 soak: one step that streams `text` in `chunk`-char deltas.
+    pub fn say_chunked(text: &str, chunk: usize) -> Vec<StreamEvent> {
+        let cs: Vec<char> = text.chars().collect();
+        let mut v: Vec<StreamEvent> = cs.chunks(chunk.max(1)).map(|c| StreamEvent::TextDelta(c.iter().collect())).collect();
+        v.push(StreamEvent::Done(StopReason::EndTurn));
+        v
     }
     pub fn say(text: &str) -> Vec<StreamEvent> { vec![StreamEvent::TextDelta(text.into()), StreamEvent::Done(StopReason::EndTurn)] }
 }
@@ -51,7 +60,7 @@ impl super::ChatProvider for MockProvider {
         self.seen.lock().unwrap().push(req);
         let d = self.delay;
         if let Some(sc) = &self.script {
-            let step = sc.lock().unwrap().pop_front();
+            let step = { let mut q = sc.lock().unwrap(); let st = q.pop_front(); if self.cycle { if let Some(x) = &st { q.push_back(x.clone()); } } st };
             let evs = step.unwrap_or_else(|| Self::say("done."));
             return Ok(futures::stream::iter(evs).then(move |e| async move { tokio::time::sleep(d).await; Ok(e) }).boxed());
         }

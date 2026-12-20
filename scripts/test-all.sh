@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # M1 full test run (spec 13 M1, docs/m1/contracts.md). Stops at the first failing step.
 #   1 asset generators   2 build (normal)   3 build --test   4 VRAM-write grep check (contracts 2)
+#   4b ROM header byte check (M7, open item #28)
 #   5 fontconv --selftest   6 pngdiff test   7 smoke   8 golden   9 budget report
 # Usage: scripts/test-all.sh [--update-goldens] [--skip-build]
 set -uo pipefail
@@ -43,6 +44,7 @@ if [ $skip_build = 0 ]; then
   step "build (--test)" scripts/build-rom.sh --test --skip-assets
 fi
 step "VRAM write grep check" vram_grep
+step "ROM header check (#28)" node scripts/lib/rom-header-check.mjs
 step "fontconv --selftest" node tools/fontconv --selftest
 step "pngdiff test" node tools/pngdiff/test.js
 step "smoke" scripts/smoke-rom.sh

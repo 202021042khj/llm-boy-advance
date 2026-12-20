@@ -60,6 +60,7 @@ Step "VRAM write grep check" {
     }
     Write-Host "ok: only rom/src/gfx/commit.c touches VRAM/OAM/PAL/display IO"
 }
+Step "ROM header check (#28)" { node scripts/lib/rom-header-check.mjs }
 Step "fontconv --selftest" { node tools/fontconv --selftest }
 Step "pngdiff test" { node tools/pngdiff/test.js }
 Step "smoke" { & "$repo/scripts/smoke-rom.ps1" }

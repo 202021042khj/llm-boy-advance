@@ -246,7 +246,7 @@ impl ChatEngine {
             },
             T_APPROVAL_ASK_WHY => {
                 if let Some(t) = g.turn.as_ref() { t.steer.lock().unwrap().push("The user asks: why do you need this? Explain briefly.".into()); }
-                g.out.push((T_TOAST, am::toast(0, "Asked the agent why")));
+                { let t = am::toast(0, &l10n::toast(g.ui_lang, "Asked the agent why")); g.out.push((T_TOAST, t)); }
             },
             T_AGENT_CONTROL => if let Some(c) = am::AgentControl::decode(p) { self.agent_control(&mut g, c.op, c.arg); },
             T_CONV_NEW => { if let Some(&m) = p.first() { if m <= 3 { g.mode = rom_mode(&mut g, m); } } self.agent_control(&mut g, am::agent_op::NEW_CHAT, 0); },
@@ -261,7 +261,7 @@ impl ChatEngine {
             T_RULE_REVOKE => if p.len() >= 2 {
                 let id = u16::from_le_bytes([p[0], p[1]]);
                 let ok = g.agent.lock().unwrap().rules.revoke(id);
-                if ok { g.out.push((T_TOAST, am::toast(0, "Rule revoked"))); self.audit.log("rule_revoke", serde_json::json!({"id": id})); }
+                if ok { { let t = am::toast(0, &l10n::toast(g.ui_lang, "Rule revoked")); g.out.push((T_TOAST, t)); } self.audit.log("rule_revoke", serde_json::json!({"id": id})); }
                 send_rules(&mut g);
             },
             T_VIEW_OPEN => if let Some(v) = am::ViewOpen::decode(p) {
@@ -423,13 +423,13 @@ impl ChatEngine {
                 g.out.push((T_TOAST, am::toast(0, am::trunc(&msg, 80))));
             }
             APPROVE_PLAN => {
-                if g.mode == Mode::Plan { g.mode = Mode::Agent; g.agent.lock().unwrap().mode = Mode::Agent; g.stats.mode = 1; g.out.push((T_TOAST, am::toast(0, "Plan approved: Agent mode"))); }
+                if g.mode == Mode::Plan { g.mode = Mode::Agent; g.agent.lock().unwrap().mode = Mode::Agent; g.stats.mode = 1; { let t = am::toast(0, &l10n::toast(g.ui_lang, "Plan approved: Agent mode")); g.out.push((T_TOAST, t)); } }
             }
             ASK_WHY => {
                 if let Some(t) = g.turn.as_ref() { t.steer.lock().unwrap().push("The user asks: why do you need this? Explain briefly.".into()); }
-                g.out.push((T_TOAST, am::toast(0, "Asked the agent why")));
+                { let t = am::toast(0, &l10n::toast(g.ui_lang, "Asked the agent why")); g.out.push((T_TOAST, t)); }
             }
-            COMPACT => g.out.push((T_TOAST, am::toast(0, "Context is small; nothing to compact"))),
+            COMPACT => g.out.push((T_TOAST, am::toast(0, &l10n::toast(g.ui_lang, "Context is small; nothing to compact")))),
             _ => { let _ = arg; }
         }
     }
@@ -463,7 +463,7 @@ impl ChatEngine {
         if let Some((subj, tx, _)) = g.appr_open.take() {
             if let Some(req) = g.gate.close_deny() { g.out.push((T_APPROVAL_CANCEL, approval::cancel_msg(req, 1))); }
             g.appr_q.push_front((subj, tx));
-            g.out.push((T_TOAST, am::toast(0, "synthetic input detected")));
+            { let t = am::toast(0, &l10n::toast(g.ui_lang, "synthetic input detected")); g.out.push((T_TOAST, t)); }
             open_next_approval(&mut g, &self.audit);
         }
     }
@@ -519,7 +519,7 @@ impl ChatEngine {
 fn rom_mode(g: &mut Inner, m: u8) -> Mode {
     let want = Mode::from_wire(m);
     if want == Mode::AgentEdit && !g.cfg.agent_edit_enabled {
-        g.out.push((T_TOAST, am::toast(0, "Agent-Edit: set on desktop")));
+        { let t = am::toast(0, &l10n::toast(g.ui_lang, "Agent-Edit: set on desktop")); g.out.push((T_TOAST, t)); }
         return Mode::Agent;
     }
     want
@@ -799,7 +799,7 @@ fn poll_turn(g: &mut Inner, audit: &Audit) {
             AgentEvent::Card(c) => emit_card(g, &c),
             AgentEvent::Approval(subj, tx) => { g.appr_q.push_back((subj, tx)); open_next_approval(g, audit); }
             AgentEvent::Plan(tp) => emit_plan(g, &tp),
-            AgentEvent::Toast(s) => { let s = crate::security::redact::redact(&s, &g.known); g.out.push((T_TOAST, am::toast(0, am::trunc(&s, 80)))); }
+            AgentEvent::Toast(s) => { let s = crate::security::redact::redact(&s, &g.known); let s = l10n::toast(g.ui_lang, &s); g.out.push((T_TOAST, am::toast(0, am::trunc(&s, 80)))); }
             AgentEvent::Usage(n) => t.usage_out = Some(n),
             AgentEvent::Error(e) => t.error = Some(e),
             AgentEvent::UseTextTools(m) => { if !g.text_tools.contains(&m) { g.text_tools.push(m); } }

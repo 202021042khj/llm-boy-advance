@@ -2,7 +2,8 @@
 //! side (emulator SIO driver or RP2040 adapter) and the host protocol.
 pub mod emu_hook;
 pub mod mock;
-#[cfg(feature = "hw")]
+/// RP2040 USB-CDC: `StreamTransport` over any `Read + Write` (always built, so the mock
+/// adapter tests run without the `hw` feature); `SerialPortTransport` needs `hw`.
 pub mod serial_port;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

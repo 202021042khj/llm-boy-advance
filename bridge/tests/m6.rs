@@ -71,6 +71,22 @@ fn c1_segments_and_resegment() {
     assert!(vk[n - 2].flags & flag::KATAKANA != 0);
 }
 
+#[test]
+fn m7_no_duplicate_surface_on_a_page() {
+    let Some(d) = dict() else { return };
+    let c = Converter { dict: d, user: UserDict::default() };
+    for r in ["の", "かがくの", "てすと", "は"] {
+        let (v, _) = c.candidates(r, 0, false);
+        for page in v.chunks(10) {
+            for (i, a) in page.iter().enumerate() {
+                // allowed: the phrase in cell 0 and the kana cell (both slots are fixed by §5.10.1)
+                let dup = page[..i].iter().any(|b| b.surface == a.surface && b.consumed == a.consumed && b.flags & flag::PHRASE == 0);
+                assert!(!dup, "{r}: duplicate {} on a page: {page:?}", a.surface);
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- wire + learning
 fn engine_in(tag: &str) -> (Arc<ChatEngine>, PathBuf) {
     let dir = tmpdir(tag);

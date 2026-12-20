@@ -35,7 +35,9 @@ for n in "${names[@]}"; do
   cfg "$n"
   echo "== T7 $n ($S s) profile='$P'"
   cleanup
-  LBA_SIO_PROFILE="$P" LBA_KEYS="$K" LBA_REPORT_SECS="$S" \
+  # M7: isolated app data, so the user's saved conversations / model never change the boot flow
+  cfgdir="$out/appdata-$n"; rm -rf "$cfgdir"; mkdir -p "$cfgdir"
+  LBA_CONFIG="$cfgdir/config.json" LBA_SIO_PROFILE="$P" LBA_KEYS="$K" LBA_REPORT_SECS="$S" \
     timeout $(( S + 180 )) pnpm tauri dev > "$out/$n.log" 2>&1
   grep -m1 '^LBA_STATUS ' "$out/$n.log" | sed 's/^LBA_STATUS //' > "$out/$n.json"
   cleanup

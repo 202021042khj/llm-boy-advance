@@ -484,3 +484,84 @@ pub fn exactly_once(src: &mut ByteSrc, seed: u32, fault_frames: u32, spacing: us
     }
     Ok(rep)
 }
+
+// ======================================================================= M7: 3-transport suite
+use crate::transport::emu_hook::EmuHook;
+use crate::transport::serial_port::{sim::{duplex, HostEnd, MockRp2040}, StreamTransport};
+use crate::transport::LinkTransport;
+
+/// The ROM-side half of a transport: moves one frame of ROM words to the host side and the
+/// host's words back to the ROM, the way the real path does (M7 criterion 3).
+pub trait Wire {
+    type T: LinkTransport;
+    fn make(seed: u32) -> (Self::T, Self) where Self: Sized;
+    fn name() -> &'static str where Self: Sized;
+    /// Before the host step: this frame's ROM words; `rom_room` = free ROM RX ring words.
+    fn rom_to_host(&mut self, t: &mut Self::T, w: Vec<u32>, rom_room: usize);
+    /// After the host step: words for the ROM (at most `rom_room`).
+    fn host_to_rom(&mut self, t: &mut Self::T, rom_room: usize) -> Vec<u32>;
+    fn unplug(&mut self, _t: &mut Self::T, _on: bool) {}
+}
+
+/// `MockTransport` (direct queues).
+pub struct MockWire;
+impl Wire for MockWire {
+    type T = MockTransport;
+    fn make(_: u32) -> (MockTransport, Self) { (MockTransport::default(), MockWire) }
+    fn name() -> &'static str { "mock" }
+    fn rom_to_host(&mut self, t: &mut MockTransport, w: Vec<u32>, rom_room: usize) { t.from_rom.extend(w); t.max_depth = rom_room; }
+    fn host_to_rom(&mut self, t: &mut MockTransport, _: usize) -> Vec<u32> { t.to_rom.drain(..).collect() }
+    fn unplug(&mut self, t: &mut MockTransport, on: bool) { t.attached = !on; }
+}
+
+/// `EmuHook`: one JS pump round trip per frame (`begin(tx, room)` … `finish()`).
+pub struct EmuWire;
+impl Wire for EmuWire {
+    type T = EmuHook;
+    fn make(_: u32) -> (EmuHook, Self) { (EmuHook::new(), EmuWire) }
+    fn name() -> &'static str { "emu_hook" }
+    fn rom_to_host(&mut self, t: &mut EmuHook, w: Vec<u32>, rom_room: usize) { t.begin(&w, rom_room); }
+    fn host_to_rom(&mut self, t: &mut EmuHook, _: usize) -> Vec<u32> { t.finish() }
+    fn unplug(&mut self, t: &mut EmuHook, on: bool) { t.set_attached(!on); }
+}
+
+/// `StreamTransport` over the in-process duplex stream with the RP2040 firmware simulator.
+pub struct SerialWire { pub dev: MockRp2040 }
+impl Wire for SerialWire {
+    type T = StreamTransport<HostEnd>;
+    fn make(seed: u32) -> (StreamTransport<HostEnd>, Self) { let (h, d) = duplex(); (StreamTransport::new(h), SerialWire { dev: MockRp2040::new(d, seed) }) }
+    fn name() -> &'static str { "serial(mock)" }
+    fn rom_to_host(&mut self, _: &mut StreamTransport<HostEnd>, w: Vec<u32>, _: usize) { self.dev.rom_words(&w); }
+    fn host_to_rom(&mut self, _: &mut StreamTransport<HostEnd>, rom_room: usize) -> Vec<u32> { self.dev.clock_out(rom_room) }
+    fn unplug(&mut self, _: &mut StreamTransport<HostEnd>, on: bool) { self.dev.unplug(on); }
+}
+
+/// C ROM link layer ⇄ `Wire` ⇄ Rust HostLink + HostApp, generic over the transport.
+pub struct WireHarness<W: Wire> { pub sim: RomSim, pub drv: LinkDriver<W::T>, pub wire: W, pub frame: u64, pub max_depth: usize }
+
+impl<W: Wire> WireHarness<W> {
+    pub fn new(seed: u32) -> Self {
+        let (t, wire) = W::make(seed);
+        Self { sim: RomSim::new(seed), drv: LinkDriver::new(t), wire, frame: 0, max_depth: 128 }
+    }
+    pub fn step(&mut self) {
+        let w = self.sim.run_frame();
+        self.frame += 1;
+        let room = self.max_depth.saturating_sub(self.sim.rx_depth());
+        self.wire.rom_to_host(&mut self.drv.transport, w, room);
+        let now = self.frame * 16742 / 1000;
+        self.drv.step(now);
+        let room = self.max_depth.saturating_sub(self.sim.rx_depth());
+        let out = self.wire.host_to_rom(&mut self.drv.transport, room);
+        self.sim.push_rx(&out);
+    }
+    pub fn run(&mut self, n: u32) { for _ in 0..n { self.step(); } }
+    pub fn run_until(&mut self, max: u32, mut cond: impl FnMut(&mut Self) -> bool) -> Option<u32> {
+        for i in 0..max { if cond(self) { return Some(i); } self.step(); }
+        if cond(self) { Some(max) } else { None }
+    }
+    pub fn state(&self) -> u32 { self.sim.stats().0.state }
+    /// Link cable between the ROM and the adapter/emulator (the USB side stays).
+    pub fn cable(&mut self, attached: bool) { self.sim.set_attached(attached); }
+    pub fn ls(&self) -> LinkStats { self.sim.stats().0 }
+}

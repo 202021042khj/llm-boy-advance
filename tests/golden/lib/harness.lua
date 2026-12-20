@@ -58,6 +58,8 @@ local TC_FIELDS = {
   {"glyphs_last", 0x24, 2}, {"glyphs_max", 0x26, 2}, {"glyphs_pending", 0x28, 2},
   {"dirty_pending", 0x2A, 2}, {"commit_vcount_start", 0x2C, 2},
   {"commit_vcount_end", 0x2E, 2}, {"scene", 0x30, 4}, {"busy", 0x34, 4},
+  -- M7 sound: last SndId, sounds played, sounds suppressed (level / 8f rule / error gap)
+  {"snd_last", 0x38, 2}, {"snd_played", 0x3A, 2}, {"snd_suppressed", 0x3C, 4},
 }
 local TC = {}
 for _, f in ipairs(TC_FIELDS) do TC[f[1]] = f end
@@ -65,7 +67,7 @@ for _, f in ipairs(TC_FIELDS) do TC[f[1]] = f end
 local CMD = {
   SET_SCENE = 1, LOG_CLEAR = 2, LOG_APPEND = 3, SET_THEME = 4, SET_CUT = 5,
   KEYS = 6, SNAPSHOT = 7, RESET_COUNTERS = 8, SET_LANG = 9, SET_TITLE = 10,
-  SET_SPEED = 11, TEXT_PAGE = 12, LINK_PACKET = 13, PREVIEW = 14,
+  SET_SPEED = 11, TEXT_PAGE = 12, LINK_PACKET = 13, PREVIEW = 14, SOUND = 15,
 }
 local STATUS_NAME = { [0] = "OK", "UNKNOWN_CMD", "BAD_ARG", "FULL", "WRONG_SCENE" }
 local MB_ST_FULL = 3

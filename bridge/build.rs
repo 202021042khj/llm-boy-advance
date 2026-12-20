@@ -61,6 +61,7 @@ fn romtext() {
         "rom/src/text/utf8.c", "rom/src/text/glyph_lookup.iwram.c", "rom/src/text/kinsoku.c", "rom/src/text/text.c",
         "rom/gen/font_tables.c", "rom/gen/font_g7.c", "rom/gen/font_g9.c", "rom/gen/font_g11.c",
         "rom/gen/font_mono7.c", "rom/gen/font_mono9.c", "rom/src/text/ime.c", "rom/text-host/text_host.c",
+        "rom/src/core/sound.c",
     ];
     let mut objs = vec![];
     for s in srcs {

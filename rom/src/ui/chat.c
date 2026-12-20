@@ -4,6 +4,7 @@
 // STREAM_APPEND / BLOCK_END), STATUS chip, TURN_END, STOP (B held 30 f → "◼ stopped").
 // M5: approval sheet (APPROVAL_REQ/PART → DECISION, spec §4.7), tool cards (CARD_UPSERT),
 // thought blocks, Start menu (SELECT: Mode / New chat / Session rules / Settings).
+#include "core/sound.h"
 #include "app/app.h"
 #include "link/link.h"
 #include "text/ime.h"
@@ -461,6 +462,14 @@ static void draw_rules(void)
 
 // Rows LOWER_Y..144 of the window: interior, input field, OSK panel (or approval box).
 static u8 s_m5_drawn;
+// M7: the offline banner takes the top 12 px; the log view starts below it.
+static bool chat_offline(void);
+static void set_view(int h)
+{
+    int off = chat_offline() ? 12 : 0;
+    chatlog_set_view(VIEW_Y + off, h - off);
+}
+
 static void draw_lower(void)
 {
     // M5 overlays reach above LOWER_Y: repaint from the sheet top when one opens or closes
@@ -472,14 +481,14 @@ static void draw_lower(void)
     pk_rect(3, top, 1, 142 - top, PK_BEV);
     pk_rect(236, top, 1, 142 - top, PK_BEV);
     pk_rect(3, 142, 234, 1, PK_BEV);
-    if (s_m5 == M5_SHEET) { chatlog_set_view(VIEW_Y, SH_Y - VIEW_Y - 2); draw_sheet(); }
-    else if (s_m5 == M5_MENU) { chatlog_set_view(VIEW_Y, MENU_Y - VIEW_Y - 2); draw_menu(); }
-    else if (s_m5 == M5_CHATS) { chatlog_set_view(VIEW_Y, CV_Y - VIEW_Y - 2); draw_chats(); }
-    else if (s_m5 == M5_KANJI) { chatlog_set_view(VIEW_Y, OSK_VIEW_H); kanji_draw(); }
-    else if (s_m5 == M5_RULES) { chatlog_set_view(VIEW_Y, 30 - VIEW_Y - 2); draw_rules(); }
-    else if (s_m5 == M5_CONFIRM) { chatlog_set_view(VIEW_Y, 52 - VIEW_Y - 2); draw_confirm(); }
-    else if (s_osk) { chatlog_set_view(VIEW_Y, OSK_VIEW_H); osk_open(); }
-    else chatlog_set_view(VIEW_Y, CHAT_VIEW_H);
+    if (s_m5 == M5_SHEET) { set_view(SH_Y - VIEW_Y - 2); draw_sheet(); }
+    else if (s_m5 == M5_MENU) { set_view(MENU_Y - VIEW_Y - 2); draw_menu(); }
+    else if (s_m5 == M5_CHATS) { set_view(CV_Y - VIEW_Y - 2); draw_chats(); }
+    else if (s_m5 == M5_KANJI) { set_view(OSK_VIEW_H); kanji_draw(); }
+    else if (s_m5 == M5_RULES) { set_view(30 - VIEW_Y - 2); draw_rules(); }
+    else if (s_m5 == M5_CONFIRM) { set_view(52 - VIEW_Y - 2); draw_confirm(); }
+    else if (s_osk) { set_view(OSK_VIEW_H); osk_open(); }
+    else set_view(CHAT_VIEW_H);
     draw_input();
     draw_hint();
 }
@@ -564,6 +573,7 @@ void chat_preview_m5(void)
     draw_lower();
 }
 
+static u32 s_turn_f0;   // M7: frame of the last send (long-task jingle)
 static void send_message(void)
 {
     flush_preedit();
@@ -573,6 +583,7 @@ static void send_message(void)
     s_msg_id = id;
     pq_push(MB_ROLE_USER, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, s_in, s_in_len);   // local echo
     s_res.turns_sent++;
+    sound_play(SND_SEND); s_turn_f0 = g_frame;
     s_in_len = 0;
     s_stop_sent = 0; s_stopped_shown = 0;
     s_state = ST_CONNECTING;
@@ -623,7 +634,7 @@ static void osk_key(const OskKey *k)
 static void ap_close(const char *why)
 {
     if (why) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, why);
-    s_ap.state = AP_NONE; s_ap.full = 0;
+    s_ap.state = AP_NONE; s_ap.full = 0; sound_approval_repeat(false);
     if (s_m5 == M5_SHEET) { s_m5 = M5_OFF; if (s_active) draw_lower(); }
     s_focus_last = 0xFF;
     if (s_active) app_send_focus(s_osk ? 2 : 1, 2);
@@ -641,6 +652,7 @@ static void ap_send(u8 decision, u16 hold)
     if (link_send(LBA_T_APPROVAL_DECISION, b, 22) != 0) return;   // no session: Rust closes on link loss
     s_ap_sent++;
     s_ap.state = AP_SENT;
+    sound_approval_repeat(false); sound_play(decision ? SND_ALLOW : SND_DENY);
     const char *why = decision == 0 ? S(STR_CHAT_DENIED_YOU) : (const char *)0;
     if (decision == 2) {
         char t[64] = "Auto-allow: "; u32 n = 12;
@@ -851,6 +863,7 @@ void chat_update(void)
         OskKey k;
         u8 layer0 = osk_layer();
         if (osk_update(&k)) {
+            if (key_hit() & KEY_A) sound_play(SND_KEY);   // fresh press only, never auto-repeat
             switch (k.kind) {
             case OSK_K_BS:      backspace(); break;
             case OSK_K_SPACE:   if (s_kana_len || hangul_preedit(&s_hs)) flush_preedit(); else insert_cp(' '); draw_input(); break;
@@ -963,6 +976,7 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
     case LBA_T_TURN_END:
         if (len < 3) return;
         s_res.turn_ends++; s_res.last_reason = p[2];
+        sound_play(s_turn_f0 && g_frame - s_turn_f0 > 600 ? SND_JINGLE : SND_REPLY); s_turn_f0 = 0;
         if (p[2] == 2) show_stopped();
         s_busy = 0; s_state = ST_IDLE; s_tps = 0; s_stop_sent = 0;
         if (s_ap.state != AP_NONE) ap_close(S(STR_CHAT_DENIED_STOP));
@@ -989,6 +1003,7 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
         close_open_line();
         pq_push(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, b, k);
         s_res.errors_rx++;
+        sound_play(SND_ERROR);
         break;
     }
     case LBA_T_INPUT_COMMIT: {
@@ -1050,9 +1065,17 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
         close_open_line();
         pq_push(PQ_CARD, 0, b, n);
         s_res.cards_rx++;
+        {   // M7: tool done / command exit, once per card (upserts repeat)
+            static u16 s_card_done;
+            u16 cid = (u16)(p[0] | p[1] << 8);
+            if ((p[7] == 3 || p[7] == 4) && cid != s_card_done) {
+                s_card_done = cid;
+                sound_play(p[6] == 6 ? (p[7] == 3 ? SND_EXIT_OK : SND_EXIT_FAIL) : SND_TOOL);
+            }
+        }
         break;
     }
-    case LBA_T_APPROVAL_REQ:   ap_open_req(p, len); s_res.approvals_rx++; break;
+    case LBA_T_APPROVAL_REQ:   ap_open_req(p, len); s_res.approvals_rx++; sound_play(SND_APPROVAL); sound_approval_repeat(true); break;
     case LBA_T_APPROVAL_PART:  ap_part(p, len); break;
     case LBA_T_APPROVAL_RESULT:
         if (len < 6) return;
@@ -1142,6 +1165,7 @@ void chat_publish(void)
     s_res.osk_layer = osk_layer(); s_res.input_len = s_in_len; s_res.osk = s_osk;
     s_res.appr_sent = s_ap_sent; s_res.appr_results = s_ap_results; s_res.appr_cancels = s_ap_cancels; s_res.appr_rejected = s_ap_rejected;
     s_res.appr_state = s_ap.state; s_res.mode = g_set.agent_mode;
+    s_res.reserved = (u32)s_busy | (u32)s_m5 << 8 | (u32)s_state << 16;   // M7 soak diagnostics: busy, overlay, chip state
     { u32 kc; s_res.kanji_queries = kanji_stats(&kc); } s_res.lang = g_set.lang;
     u32 k = 0; while (g_title[k] && k < sizeof s_res.title - 1) { s_res.title[k] = g_title[k]; k++; } s_res.title[k] = 0;
     const u32 *src = (const u32 *)&s_res;

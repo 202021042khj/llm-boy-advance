@@ -136,6 +136,9 @@ impl Converter {
         let hs: String = r[..kc].iter().collect();
         let mut kana = vec![Cand { consumed: kc as u8, flags: flag::HIRAGANA, surface: hs.clone() }, Cand { consumed: kc as u8, flags: flag::KATAKANA, surface: to_kata(&hs) }];
         if prefer_kata { kana.reverse(); }
+        // M7: a segment conversion equal to a kana cell would show twice on page 0 (e.g. の / の).
+        // The whole-phrase candidate stays in cell 0 even then (spec §5.10.1 ordering).
+        out.retain(|c| c.flags & flag::PHRASE != 0 || !kana.iter().any(|k| k.surface == c.surface && k.consumed == c.consumed));
         (paginate(out, kana), auto)
     }
 }
@@ -223,11 +226,19 @@ pub struct ImeJa {
     pub queries: u32, pub commits: u32, pub cancels: u32, pub learned: u32,
 }
 
-/// Dictionary search order: `LBA_JA_DICT`, `<app data>/ja_dict.bin`, the repo build output.
+/// Dictionary search order: `LBA_JA_DICT`, `<app data>/ja_dict.bin`, the bundled resource, the repo build output.
 pub fn default_dict_paths(app_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut v = vec![];
     if let Some(p) = std::env::var_os("LBA_JA_DICT") { v.push(PathBuf::from(p)); }
     if let Some(d) = app_dir { v.push(d.join("ja_dict.bin")); }
+    // M7: bundled app resource (Tauri `bundle.resources`): macOS <App>.app/Contents/Resources,
+    // Windows/Linux next to the executable (or ../lib/<app> on Linux .deb).
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            v.push(dir.join("../Resources/ja_dict.bin"));
+            v.push(dir.join("ja_dict.bin"));
+        }
+    }
     v.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets").join("ja_dict.bin"));
     v
 }

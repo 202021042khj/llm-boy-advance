@@ -3826,7 +3826,7 @@ llm-boy-advance/
 4. 포크 `GBASIODriver` 구현 세부: API 수준(17멤버)은 업스트림과 같음을 확인했으나 sio.c 바이트 단위 diff는 미확인. `driverId/loadState/saveState`는 NULL로 두는 안(로드 스테이트 시 30f 분리로 처리)이 충분한지 확인. [P][UI #12][F]
 5. 워드당 ISR 비용 실측 → `BURST_MAX`(64/192)와 CPU 예산 확정. 스트리밍·스크롤·SIO 동시 부하에서 20글리프/f 예산 검증. [P][UI #6]
 6. 오프라인 큐, `msg_id`, `host_session`의 SRAM 레이아웃과 체크섬. [P]
-7. 2MHz 실케이블·RP2040 검증은 v1 범위 밖(에뮬레이터에서만). RP2040 USB-CDC 프레이밍(COBS 여부), VID/PID, 펌웨어 범위, ESP32-S3 대안 여부도 미정. [P][A][UI #9]
+7. 2MHz 실케이블·RP2040 검증은 v1 범위 밖(에뮬레이터에서만). RP2040 USB-CDC 프레이밍(COBS 여부), VID/PID, 펌웨어 범위, ESP32-S3 대안 여부도 미정. [P][A][UI #9] — M7: 호스트 쪽 프레이밍은 "COBS 없이 u32 LE 원시 워드, 어댑터 큐 128워드"로 정하고 `StreamTransport`와 프로세스 내 RP2040 시뮬레이터로 검증(`bridge/src/transport/serial_port.rs`). VID/PID·펌웨어는 여전히 미정.
 8. 와이어 계약 단일화: 에이전트·다국어 초안의 메시지 번호(IME 0x60–0x63, CAPS 0x01 등)는 프로토콜 스펙 §8 표(KANJI_QUERY 0x34 등)로 통일한다. 남은 작업은 각 파트 문서 정리. [I][A]
 
 **렌더/폰트/UI**
@@ -3855,7 +3855,7 @@ llm-boy-advance/
 
 **제품/배포**
 27. 이름 "LLM Boy Advance"는 사용자 결정으로 확정. 공개 배포 전 "Boy/Advance" 표현의 상표 리스크 검토는 별도로 남긴다. ROM 헤더 타이틀·게임 코드·워드마크·베젤 각인은 교체 가능한 슬롯으로 유지. Galmuri README가 디자인 영감으로 언급하는 기기 폰트는 마크가 아니지만 결정 #8 점검 목록에 넣는다. [UI #7][F]
-28. **사용자 결정 필요**: 배포 ROM의 헤더 로고 영역(0x04–0x9F). 실기 BIOS는 이 비트맵이 맞아야 부팅하고 부팅 화면에 표시하므로 결정 #2(실기 유효 ROM)와 결정 #8(Nintendo 마크 없음)이 충돌한다. 기본안: 배포·에뮬레이터용은 `HEADER_LOGO=zero`, 실기 플래시는 사용자가 로컬에서 `fill`로 빌드(§11.4). [UI #8]
+28. **사용자 결정 필요**: 배포 ROM의 헤더 로고 영역(0x04–0x9F). 실기 BIOS는 이 비트맵이 맞아야 부팅하고 부팅 화면에 표시하므로 결정 #2(실기 유효 ROM)와 결정 #8(Nintendo 마크 없음)이 충돌한다. 기본안: 배포·에뮬레이터용은 `HEADER_LOGO=zero`, 실기 플래시는 사용자가 로컬에서 `fill`로 빌드(§11.4). [UI #8] — M7: 기본안대로 구현(`rom/Makefile`, 기본 `zero`), 바이트 검사 `scripts/lib/rom-header-check.mjs`. 기본안 확정 여부는 사용자 결정으로 남음.
 29. `ui-ux-pro-max` 디자인 시스템 추론은 Python이 없어 미실행(CSV 직접 조회분만 반영). 필요 시 재실행. [UI #15]
 30. GB/GBC Lite: `GBSIODriver` `writeSB` 시점 의존성은 GB Lite 착수 시 확인. [UI #13]
 

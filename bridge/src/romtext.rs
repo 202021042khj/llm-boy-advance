@@ -31,3 +31,22 @@ pub fn hangul_type(keys: &str) -> String {
     String::from_utf8(out[..n as usize].to_vec()).unwrap()
 }
 pub fn kana_modify(c: char, m: u8) -> char { char::from_u32(unsafe { th_kana_modify(c as u32, m) }).unwrap() }
+
+// ---- M7 ROM sound effects (rom/src/core/sound.c, host registers)
+extern "C" {
+    fn th_snd_level(l: u8);
+    fn th_snd_play(id: u8) -> i32;
+    fn th_snd_tick(n: u32);
+    fn th_snd_approval_repeat(arm: i32);
+    fn th_snd_stats(out: *mut u16);
+    fn th_snd_reg(addr: u32) -> u16;
+}
+/// The ROM sound module is one global state machine: callers serialize through this lock.
+pub static SOUND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub fn snd_level(l: u8) { unsafe { th_snd_level(l) } }
+pub fn snd_play(id: u8) -> bool { unsafe { th_snd_play(id) != 0 } }
+pub fn snd_tick(n: u32) { unsafe { th_snd_tick(n) } }
+pub fn snd_approval_repeat(arm: bool) { unsafe { th_snd_approval_repeat(arm as i32) } }
+/// (last_id, played, suppressed, register triggers)
+pub fn snd_stats() -> (u16, u16, u16, u16) { let mut o = [0u16; 4]; unsafe { th_snd_stats(o.as_mut_ptr()) }; (o[0], o[1], o[2], o[3]) }
+pub fn snd_reg(addr: u32) -> u16 { unsafe { th_snd_reg(addr) } }

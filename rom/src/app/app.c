@@ -1,4 +1,5 @@
 // LLM Boy Advance - app state machine and settings.
+#include "core/sound.h"
 #include "app/app.h"
 #include "palettes.h"
 #include "link/link.h"
@@ -121,6 +122,7 @@ void link_app_on_packet(u8 type, const u8 *p, u16 len)
 {
     if (type == LBA_T_ECHO_RSP) { linktest_on_packet(type, p, len); return; }
     if (type == LBA_T_CAPS_ACK) {
+        sound_play(SND_LINK);   // M7: link restored / session up (Quiet+)
         // M6: + ime_ja, ui_lang_hint. First boot shows en until the hint arrives (spec §5.11).
         if (len >= 3) g_ime_ja = p[2];
         if (len >= 4 && !g_set.lang_set && p[3] < UI_LANG_COUNT) { g_set.lang_set = 1; app_set_lang(p[3]); app_settings_save(); }
