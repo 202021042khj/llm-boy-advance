@@ -354,7 +354,8 @@ static void move(int d)
     if (s_sel_row < 0) return;
     int i = s_sel_row + d;
     while (i >= 0 && i < s_nrows && s_rows[i].kind != R_MODEL) i += d;
-    if (i < 0 || i >= s_nrows) return;
+    if (i < 0 || i >= s_nrows) { sound_play(SND_BUZZ); return; }
+    sound_play(SND_CURSOR);
     int old = s_sel_row, old_top = s_top;
     s_cur = s_rows[i].item;
     s_sel_row = (s8)i;
@@ -376,14 +377,14 @@ void models_update(void)
     if (rep & KEY_DOWN) move(+1);
     if (hit & (KEY_L | KEY_R)) {
         u8 g = (hit & KEY_L) ? 0 : 1;
-        if (g != s_group) { s_group = g; s_group_set = 1; s_top = 0; s_sel_row = -1; pick_default(); s_dirty = 1; }
+        if (g != s_group) { sound_play(SND_TAB); s_group = g; s_group_set = 1; s_top = 0; s_sel_row = -1; pick_default(); s_dirty = 1; }
     }
     if ((hit & KEY_A) && s_n && sess && s_sel_row >= 0) {
         const ModelRow *m = &s_items[s_cur];
         u8 b[7] = { (u8)m->id, (u8)(m->id >> 8), (u8)(m->id >> 16), (u8)(m->id >> 24), (u8)s_gen, (u8)(s_gen >> 8), 0 };
-        if (link_send(LBA_T_MODEL_SELECT, b, 7) == 0) { s_msg = 3; s_sel_frame = g_frame; s_dirty = 1; }
+        if (link_send(LBA_T_MODEL_SELECT, b, 7) == 0) { sound_play(SND_SELECT); s_msg = 3; s_sel_frame = g_frame; s_dirty = 1; }
     }
-    if ((hit & KEY_START) && sess) { link_send(LBA_T_MODEL_RESCAN, 0, 0); s_n = 0; s_scanning = 1; s_req_frame = g_frame; s_retry = 0; s_dirty = 1; request(); }
+    if ((hit & KEY_START) && sess) { sound_play(SND_SELECT); link_send(LBA_T_MODEL_RESCAN, 0, 0); s_n = 0; s_scanning = 1; s_req_frame = g_frame; s_retry = 0; s_dirty = 1; request(); }
     if (hit & KEY_B) { app_set_scene(SCENE_CHAT); return; }
     if (hit & KEY_SELECT) { app_set_scene(SCENE_SETTINGS); return; }
     if (s_dirty) draw();

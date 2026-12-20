@@ -52,7 +52,8 @@ LBA_STATIC_ASSERT(1024 + 64 + COMMIT_TILES_MAX * TILE_BYTES <= COMMIT_DMA_BYTES_
 #define OAM_BUDGET             32            // design target ~24; hard cap OAM_MAX
 #define OBJ_VRAM_BYTES         32768         // OBJ char block (Mode 0: all 32KB usable)
 #define OBJ_TILES_MAX          (OBJ_VRAM_BYTES / TILE_BYTES)   // 1024
-#define OBJ_TILES_BUDGET       128           // ~3KB used per spec 3.4 (4KB budget)
+#define OBJ_TILES_BUDGET       256           // spec 3.4: UI ~3KB; the boot logo animation uses
+                                             // 205 tiles (6.4KB) on the boot screen only (8KB budget)
 LBA_STATIC_ASSERT(OAM_BUDGET <= OAM_MAX, "OAM budget above hardware");
 LBA_STATIC_ASSERT(OBJ_TILES_BUDGET <= OBJ_TILES_MAX, "OBJ tile budget above hardware");
 
@@ -81,7 +82,7 @@ LBA_STATIC_ASSERT(0x8000 + (VRAM_BG_FIXED_TILES + VRAM_BG_CHROME_TILES + VRAM_BG
 #define SHADOW_LOG_BYTES       (VRAM_BG_LOG_TILES * TILE_BYTES)     // 30,720 EWRAM
 #define SHADOW_FIXED_BYTES     (VRAM_BG_FIXED_TILES * TILE_BYTES)   // 19,200 EWRAM
 LBA_STATIC_ASSERT(SHADOW_LOG_BYTES + SHADOW_FIXED_BYTES == 49920, "shadow canvases 48.75KB");
-#define IWRAM_CODE_BUDGET      (6 * 1024)    // blitter, utf8, glyph_lookup, ISRs
+#define IWRAM_CODE_BUDGET      (8 * 1024)    // blitter, utf8, glyph_lookup, ISRs + M7 sample mixer (~2KB)
 #define OAM_SHADOW_BYTES       1024
 #define TEXTQ_CAP              512           // pending glyph jobs (typewriter queue)
 

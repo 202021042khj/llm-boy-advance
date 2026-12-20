@@ -1,9 +1,12 @@
-//! Renders the ROM's PSG sound to WAV previews in docs/sound/:
+//! Renders the ROM's sound to WAV previews in docs/sound/:
 //!   cargo run --features romtext --example render_sound [-- <out dir>]
-//! The ROM code itself (rom/src/core/sound.c + rom/gen/music_data.c, compiled for the host)
-//! runs frame by frame; every PSG register write it makes is logged with its frame number and
-//! fed into the GBA PSG model below (2 squares with sweep/envelope, 4-bit wave with two banks,
-//! 15/7-bit LFSR noise, 512 Hz frame sequencer, SOUNDCNT_L/H mixing, DC-blocking output).
+//! The ROM code itself (rom/src/core/sound.c + mixer.iwram.c + rom/gen/music_data.c, compiled
+//! for the host) runs frame by frame; every PSG register write it makes is logged with its frame
+//! number and fed into the GBA PSG model below (2 squares with sweep/envelope, 4-bit wave with
+//! two banks, 15/7-bit LFSR noise, 512 Hz frame sequencer, SOUNDCNT_L/H mixing, DC-blocking
+//! output). The DirectSound BGM is the ROM mixer's own 8-bit output (MUS_MIX_N samples per
+//! frame), played one frame after it was mixed (the double buffer), held per sample like the
+//! FIFO, then a one-pole low-pass (~9 kHz) standing in for the GBA output filter.
 //! Model runs at 131072 Hz and is box-filtered down to 32768 Hz mono 16-bit.
 #[cfg(feature = "romtext")]
 fn main() {
@@ -15,31 +18,39 @@ fn main() {
     // Each job: (file, frames, BGM, [(frame, sfx id)])
     let (_, main_total, _) = mus_song(BGM_MAIN);
     let (_, idle_total, _) = mus_song(BGM_IDLE);
-    let reel: Vec<(u32, u8)> = (1..=12u8).map(|id| (30 + (id as u32 - 1) * 54, id)).collect();
-    let over: Vec<(u32, u8)> = [2u8, 3, 4, 6, 7, 8, 9, 11, 12, 5].iter().enumerate().map(|(i, &id)| (150 + i as u32 * 96, id)).collect();
+    let (mix_rate, mix_n, voices, _, _) = snd_ds_info();
+    println!("DirectSound mixer: {mix_rate} Hz, {mix_n} samples/frame, {voices} sample voices");
+    const N_SFX: u8 = 22;   // SND_COUNT - 1 (rom/src/core/sound.h)
+    let reel: Vec<(u32, u8)> = (1..=N_SFX).map(|id| (30 + (id as u32 - 1) * 54, id)).collect();
+    // UI feedback over the BGM: cursor x3, select, menu open, tab, page, back, menu close, buzz, transition, ticks
+    let ui: Vec<(u32, u8)> = [13u8, 13, 13, 14, 16, 19, 18, 15, 17, 21, 22, 20, 20, 20, 20].iter().enumerate().map(|(i, &id)| (1650 + i as u32 * 24, id)).collect();
+    let mut over: Vec<(u32, u8)> = [2u8, 3, 4, 6, 7, 8, 9, 11, 12, 5].iter().enumerate().map(|(i, &id)| (150 + i as u32 * 96, id)).collect();
+    over.extend(ui);
     let jobs: Vec<(&str, u32, u8, Vec<(u32, u8)>)> = vec![
         ("bgm_main.wav", main_total + 240, BGM_MAIN, vec![]),
         ("bgm_idle.wav", idle_total + 240, BGM_IDLE, vec![]),
-        ("sfx_reel.wav", 30 + 12 * 54 + 30, 0, reel),
-        ("sfx_over_bgm.wav", 150 + 10 * 96 + 60, BGM_MAIN, over),
+        ("sfx_reel.wav", 30 + N_SFX as u32 * 54 + 30, 0, reel),
+        ("sfx_over_bgm.wav", 1650 + 15 * 24 + 90, BGM_MAIN, over),
     ];
     for (name, frames, bgm, sfx) in jobs {
-        // fresh state: level off (PSG reset) -> All, BGM restarted from its first frame
+        // fresh state: level off (APU reset) -> All, BGM restarted from its first frame
         snd_level(0); snd_bgm(0); snd_tick(30);
         snd_log_on(true);
-        snd_level(2);
+        snd_level(3);
         snd_bgm(bgm);
         let mut log = snd_log_take();
         let base = log.first().map(|w| w.frame).unwrap_or(0);
+        let mut ds: Vec<i8> = Vec::new();
         let mut si = 0;
         for f in 0..frames {
             while si < sfx.len() && sfx[si].0 == f { snd_play(sfx[si].1); si += 1; }
             snd_tick(1);
-            if f % 1024 == 1023 { log.extend(snd_log_take()); }
+            if f % 1024 == 1023 { log.extend(snd_log_take()); ds.extend(snd_pcm_take()); }
         }
         log.extend(snd_log_take());
+        ds.extend(snd_pcm_take());
         snd_log_on(false);
-        let pcm = render(&log, base, frames);
+        let pcm = render(&log, base, frames, &ds, mix_n as usize);
         let path = format!("{out_dir}/{name}");
         write_wav(&path, &pcm, OUT_RATE);
         let peak = pcm.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
@@ -63,7 +74,7 @@ fn crosscheck_mgba() {
     let mg: Vec<Vec<u16>> = mg.into_iter().map(|r| r.iter().zip(REGS).map(|(v, (_, m))| v & m).collect()).collect();
     snd_level(0); snd_bgm(0); snd_tick(30);
     snd_log_on(true);
-    snd_level(2); snd_bgm(BGM_MAIN);
+    snd_level(3); snd_bgm(BGM_MAIN);
     let n = mg.len() as u32 + 60;
     let mut log = snd_log_take();
     for _ in 0..n { snd_tick(1); }
@@ -166,12 +177,12 @@ impl Noise {
         if self.lfsr & 1 == 0 { self.env.vol as f64 } else { 0.0 }
     }
 }
-struct Psg { master: bool, sq: [Square; 2], wave: Wave, noise: Noise, lvol: u8, rvol: u8, len: u8, ren: u8, ratio: u8, fs: u32, seq: u8 }
+struct Psg { master: bool, sq: [Square; 2], wave: Wave, noise: Noise, lvol: u8, rvol: u8, len: u8, ren: u8, ratio: u8, fs: u32, seq: u8, dsa_full: bool, dsa_on: bool }
 impl Psg {
     fn new() -> Self {
         Psg { master: false, sq: [Square::default(), Square::default()], wave: Wave::default(),
               noise: Noise { on: false, env: Env::default(), r: 0, s: 0, narrow: false, lfsr: 0x7FFF, acc: 0.0 },
-              lvol: 0, rvol: 0, len: 0, ren: 0, ratio: 0, fs: 0, seq: 0 }
+              lvol: 0, rvol: 0, len: 0, ren: 0, ratio: 0, fs: 0, seq: 0, dsa_full: false, dsa_on: false }
     }
     fn write(&mut self, off: u16, v: u16) {
         if off == 0x84 {
@@ -191,7 +202,7 @@ impl Psg {
             0x7C => { let n = &mut self.noise; n.r = (v & 7) as u8; n.narrow = v & 8 != 0; n.s = ((v >> 4) & 15) as u8;
                       if v & 0x8000 != 0 { n.on = n.env.dac(); n.env.trigger(); n.lfsr = 0x7FFF; n.acc = 0.0; } }
             0x80 => { self.rvol = (v & 7) as u8; self.lvol = ((v >> 4) & 7) as u8; self.ren = ((v >> 8) & 15) as u8; self.len = ((v >> 12) & 15) as u8; }
-            0x82 => { self.ratio = (v & 3) as u8; }
+            0x82 => { self.ratio = (v & 3) as u8; self.dsa_full = v & 4 != 0; self.dsa_on = v & 0x0300 != 0; }
             0x90..=0x9F => { // CPU writes go to the bank that is not playing
                 let b = 1 - self.wave.bank as usize; let i = (off - 0x90) as usize;
                 self.wave.ram[b][i] = v as u8; self.wave.ram[b][i + 1] = (v >> 8) as u8;
@@ -219,21 +230,32 @@ impl Psg {
 }
 
 #[cfg(feature = "romtext")]
-fn render(log: &[lba_bridge::romtext::SndWrite], base: u32, frames: u32) -> Vec<i16> {
+fn render(log: &[lba_bridge::romtext::SndWrite], base: u32, frames: u32, ds: &[i8], mix_n: usize) -> Vec<i16> {
     let mut p = Psg::new();
     let mut out = Vec::new();
     let (mut li, mut t, mut acc, mut n) = (0usize, 0.0f64, 0.0f64, 0u32);
-    let (mut hp_x, mut hp_y) = (0.0f64, 0.0f64);
+    let (mut hp_x, mut hp_y, mut lp) = (0.0f64, 0.0f64, 0.0f64);
     let per_frame = SR as f64 / FPS;
+    let lp_a = 1.0 - (-2.0 * std::f64::consts::PI * 9000.0 / SR as f64).exp();
     for f in 0..=frames {
         while li < log.len() && log[li].frame <= base + f { p.write(log[li].off, log[li].val); li += 1; }
+        let start = f as f64 * per_frame;
         let end = (f + 1) as f64 * per_frame;
+        // tick k (log frame base + k + 1) mixed block k; DMA1 plays it during the next frame
+        let blk = f as i64 - 2;
         while t < end {
-            acc += p.sample(); n += 1; t += 1.0;
+            let mut x = p.sample();
+            let j = (((t - start) / per_frame) * mix_n as f64) as usize;
+            let s = if blk >= 0 && p.master && p.dsa_on { ds.get(blk as usize * mix_n + j.min(mix_n - 1)).copied().unwrap_or(0) as f64 } else { 0.0 };
+            // DirectSound A: 8-bit sample x2 (100 %) on the 10-bit mix; one full PSG channel
+            // is 0..15 x (vol 7 + 1) / 8 per side here, i.e. a DS step = 1/4 of a PSG level
+            lp += lp_a * (s * if p.dsa_full { 0.25 } else { 0.125 } - lp);
+            x += lp;
+            acc += x; n += 1; t += 1.0;
             if n == OVER {
                 let x = acc / OVER as f64; acc = 0.0; n = 0;
                 let y = x - hp_x + 0.9985 * hp_y; hp_x = x; hp_y = y;   // DC block (~8 Hz)
-                out.push((y * 700.0).clamp(-32767.0, 32767.0) as i16);
+                out.push((y * 640.0).clamp(-32767.0, 32767.0) as i16);
             }
         }
     }

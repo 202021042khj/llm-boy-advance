@@ -61,7 +61,7 @@ fn romtext() {
         "rom/src/text/utf8.c", "rom/src/text/glyph_lookup.iwram.c", "rom/src/text/kinsoku.c", "rom/src/text/text.c",
         "rom/gen/font_tables.c", "rom/gen/font_g7.c", "rom/gen/font_g9.c", "rom/gen/font_g11.c",
         "rom/gen/font_mono7.c", "rom/gen/font_mono9.c", "rom/src/text/ime.c", "rom/text-host/text_host.c",
-        "rom/src/core/sound.c", "rom/gen/music_data.c",
+        "rom/src/core/sound.c", "rom/src/core/mixer.iwram.c", "rom/gen/music_data.c",
     ];
     let mut objs = vec![];
     for s in srcs {
@@ -78,7 +78,7 @@ fn romtext() {
         assert!(st.success(), "compile {s}");
         objs.push(obj);
     }
-    for h in ["rom/src/text/font.h", "rom/gen/font_gen.h", "rom/text-host/tonc_types.h"] {
+    for h in ["rom/src/text/font.h", "rom/gen/font_gen.h", "rom/text-host/tonc_types.h", "rom/src/core/sound.h", "rom/src/core/mixer.h", "rom/gen/music_data.h"] {
         println!("cargo:rerun-if-changed={}", root.join(h).display());
     }
     let lib = out.join("libromtext.a");

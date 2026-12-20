@@ -65,7 +65,7 @@ pub const BGM_MAIN: u8 = 2;
 pub fn snd_bgm(song: u8) { unsafe { th_snd_bgm(song) } }
 pub fn snd_bgm_now() -> u8 { unsafe { th_snd_bgm_now() as u8 } }
 /// Start (or stop) logging every PSG register write; clears the log.
-pub fn snd_log_on(on: bool) { unsafe { th_snd_log_on(on as i32) } }
+pub fn snd_log_on(on: bool) { unsafe { th_snd_log_on(on as i32); th_snd_pcm_clear() } }
 /// One logged register write: frame number (sound_tick count), offset from 0x04000000, value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SndWrite { pub frame: u32, pub off: u16, pub val: u16 }
@@ -76,5 +76,23 @@ pub fn snd_log_take() -> Vec<SndWrite> {
     let n = unsafe { th_snd_log_take(f.as_mut_ptr(), o.as_mut_ptr(), v.as_mut_ptr(), max as u32) } as usize;
     (0..n).map(|i| SndWrite { frame: f[i], off: o[i], val: v[i] }).collect()
 }
+// ---- M7+ DirectSound BGM mixer output
+extern "C" {
+    fn th_snd_pcm_clear();
+    fn th_snd_pcm_take(out: *mut i8, max: u32) -> u32;
+    fn th_snd_ds_info(out: *mut u32);
+}
+/// Drop the logged mixer output (it is collected only while `snd_log_on(true)`).
+pub fn snd_pcm_clear() { unsafe { th_snd_pcm_clear() } }
+/// Drain the logged DirectSound mixer output: `samples_per_frame` 8-bit samples per sound_tick
+/// (zeros while the DirectSound path is off). Call at least every ~8000 frames.
+pub fn snd_pcm_take() -> Vec<i8> {
+    let mut v = vec![0i8; 224 * 8192];
+    let n = unsafe { th_snd_pcm_take(v.as_mut_ptr(), v.len() as u32) } as usize;
+    v.truncate(n);
+    v
+}
+/// DirectSound facts: (mix rate Hz, samples per frame, sample voices, DirectSound on, voices max).
+pub fn snd_ds_info() -> (u32, u32, u32, bool, u32) { let mut o = [0u32; 5]; unsafe { th_snd_ds_info(o.as_mut_ptr()) }; (o[0], o[1], o[2], o[3] != 0, o[4]) }
 /// (loop frames, total frames) of a BGM song, and the BGM_COUNT.
 pub fn mus_song(id: u8) -> (u32, u32, u32) { let (mut l, mut t) = (0u32, 0u32); let c = unsafe { th_mus_song(id as u32, &mut l, &mut t) }; (l, t, c) }

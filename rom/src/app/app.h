@@ -8,6 +8,7 @@
 #include "gfx/gfx.h"
 #include "text/font.h"
 #include "strings.h"
+#include "core/sound.h"
 
 typedef struct AppSettings {
     u8 cut;         // body FontCutId (text size)
@@ -16,13 +17,14 @@ typedef struct AppSettings {
     u8 gamma;       // GammaId
     u8 speed;       // 0 natural, 1 fast, 2 instant
     u8 motion;      // 0 full, 1 reduced
-    u8 sound;       // 0 off, 1 quiet, 2 all
+    u8 sound;       // SND_LV_*: 0 off, 1 quiet, 2 normal (default, UI sounds), 3 all (+ text tick)
     u8 hints;       // 0 on, 1 off
     u8 approvals;   // 0 reads auto, 1 ask all
     u8 agent_mode;  // M5: 0 Chat, 1 Agent, 2 Agent-Edit, 3 Plan (SETTINGS_SET key 1)
     u8 kb_start;    // M6: OSK layer the keyboard opens with (0 EN, 1 한, 2 かな)
     u8 lang_set;    // M6: 1 once the language was chosen (SRAM) or taken from CAPS_ACK ui_lang_hint
-    u8 bgm;         // M7+: 0 off (default), 1 on - chiptune BGM (Settings > Sound > Music)
+    u8 bgm;         // M7+: 0 off (default), 1 on - BGM (Settings > Sound > Music)
+    u8 snd_rev;     // M7+: 1 = sound uses the 4-level scale (older records: 0 off, 1 quiet, 2 all)
 } AppSettings;
 
 extern AppSettings g_set;
@@ -174,6 +176,9 @@ extern u8 g_boot_offline_preview;
 // ui/scenes
 void boot_enter(void);
 void boot_update(void);
+#ifdef TEST_MAILBOX
+void boot_anim_test(u8 mode, u32 t);   // MB_CMD_BOOT_ANIM
+#endif
 void chat_enter(void);
 void chat_update(void);
 void settings_enter(u8 return_scene);

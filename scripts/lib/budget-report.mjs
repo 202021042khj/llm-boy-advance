@@ -61,7 +61,7 @@ for (const [label, mapName] of [['normal', 'llm-boy-advance.map'], ['test', 'llm
   }
   row('RAM', `${label}: IWRAM (all sections)`, iw, `<= ${fmt(IWRAM)} B`, iw <= IWRAM,
     `.iwram code ${fmt(s['.iwram']?.size ?? 0)} B, .bss ${fmt(s['.bss']?.size ?? 0)} B; stack shares the rest`);
-  if (s['.iwram']) row('RAM', `${label}: .iwram code`, s['.iwram'].size, '<= 6,144 B (IWRAM_CODE_BUDGET)', s['.iwram'].size <= 6144);
+  if (s['.iwram']) row('RAM', `${label}: .iwram code`, s['.iwram'].size, '<= 8,192 B (IWRAM_CODE_BUDGET)', s['.iwram'].size <= 8192);
   row('RAM', `${label}: EWRAM (all sections)`, ew, `<= ${fmt(EWRAM)} B`, ew <= EWRAM);
   if (label === 'normal') {
     let total = 0;
@@ -123,24 +123,31 @@ for (const prof of ['baseline', 'noisy']) {
   row('Link', `link throughput (T7 ${prof}, B/s)`, t.romResult.tputBps ?? null, '>= 2,000 B/s', (t.romResult.tputBps ?? 0) >= 2000,
     `RTT min/max ${t.romResult.rttMin}/${t.romResult.rttMax} f, linkLost ${l.linkLost}, crcErr ${l.crcErr}`);
 }
-// --- M7+: PSG sound / BGM ---------------------------------------------------------
+// --- M7+: sound (PSG effects + drums, DirectSound sample BGM) ----------------------
 {
   const mapText = (() => { try { return fs.readFileSync(path.join(repo, 'rom/llm-boy-advance.map'), 'utf8'); } catch { return ''; } })();
   const objSize = (obj, sec) => { let n = 0; for (const m of mapText.matchAll(new RegExp(`^ (\\${sec}[\\w.]*)\\s+(0x[0-9a-f]+)\\s+(0x[0-9a-f]+)\\s+\\S*?${obj}\\.o$`, 'gm'))) n += parseInt(m[3], 16); return n; };
   if (mapText) {
     const code = objSize('sound', '.text'), ro = objSize('sound', '.rodata') + objSize('music_data', '.rodata');
-    const ram = objSize('sound', '.bss') + objSize('sound', '.data');
-    info('Sound', 'sound.o code + effect/BGM tables (ROM, B)', code + ro, `code ${fmt(code)} B, tables ${fmt(ro)} B (music_data ${fmt(objSize('music_data', '.rodata'))} B)`);
-    row('Sound', 'sound state in IWRAM (B)', ram, '<= 512 B', ram <= 512, '.bss + .data of sound.o; no IWRAM code');
+    const mixCode = objSize('mixer.iwram', '.text');
+    const ram = objSize('sound', '.bss') + objSize('sound', '.data') + objSize('mixer.iwram', '.bss') + objSize('mixer.iwram', '.data');
+    const rom = code + ro + mixCode;
+    row('Sound', 'sound + mixer code + effect/BGM/sample tables (ROM, B)', rom, '<= 307,200 B (300 KB)', rom <= 300 * 1024,
+      `sound.o code ${fmt(code)} B, tables ${fmt(ro)} B (music_data incl. samples ${fmt(objSize('music_data', '.rodata'))} B), mixer ${fmt(mixCode)} B`);
+    row('Sound', 'sound state + mixer buffers + mixer code in IWRAM (B)', ram + mixCode, '<= 32,768 B', ram + mixCode <= 32768,
+      `.bss/.data of sound.o + mixer.iwram.o ${fmt(ram)} B (DMA double buffer, accumulator, voices), mixer code ${fmt(mixCode)} B`);
   }
   const tick = maxOf('snd_tick_max');
-  row('CPU', 'sound_tick cycles / frame (max, golden)', tick.best, '<= 4,000 (1.4 % of a frame)', tick.best !== null && tick.best <= 4000,
+  row('CPU', 'sound_tick cycles / frame incl. the sample mixer (max, golden)', tick.best, '<= 28,090 (10 % of a frame)', tick.best !== null && tick.best <= 28090,
     tick.best !== null ? `max over ${counters.length} scenes (${tick.scene}); TM2 cycles incl. any IRQ in between` : 'no golden counters');
   const b = readJson('tests/t7/out/bgm.json'), base = readJson('tests/t7/out/baseline.json');
   if (b?.romResult?.link) {
     const rv = b.romResult.reserved >>> 0, bl = base?.romResult;
     row('Link', 'link throughput with BGM on (T7 bgm, B/s)', b.romResult.tputBps, '>= 10,000 B/s (baseline bar)', b.romResult.tputBps >= 10000 && (rv >>> 31) === 1,
       `BGM ${(rv >>> 31) ? 'playing' : 'NOT playing'}; RTT min/max ${b.romResult.rttMin}/${b.romResult.rttMax} f (baseline ${bl ? `${bl.tputBps} B/s, ${bl.rttMin}/${bl.rttMax} f` : '-'}); sound_tick max ${rv & 0xFFFF} cycles; late frames ${(rv >>> 16) & 0x7FFF} (baseline ${bl ? (bl.reserved >>> 16) & 0x7FFF : '-'})`);
+    const s = b.romResult.snd;
+    if (s) row('CPU', 'sample mixer cycles / frame (T7 bgm, max)', s.mixMax, '<= 28,090 (10 % of a frame)', s.mixMax > 0 && s.mixMax <= 28090,
+      `sound_tick avg ${fmt(s.tickAvg)} / max ${fmt(rv & 0xFFFF)} cycles (TM2, SIO IRQs included); ${s.voicesMax} voices max; mix ${fmt(s.mixRate)} Hz`);
   } else row('Link', 'link throughput with BGM on (T7 bgm)', null, '>= 10,000 B/s', false, 'no tests/t7/out/bgm.json');
 }
 const soak = readJson('tests/m7/out/soak.json');

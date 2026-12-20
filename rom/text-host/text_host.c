@@ -77,3 +77,22 @@ u32 th_mus_song(u32 id, u32 *loop_f, u32 *total_f)
     if (id > 0 && id < BGM_COUNT) { *loop_f = k_mus_song[id].loop_frames; *total_f = k_mus_song[id].total_frames; }
     return BGM_COUNT;
 }
+
+// ---- M7+ DirectSound BGM: the mixer output (MUS_MIX_N samples per sound_tick while logging)
+extern s8 g_snd_pcm[];
+extern u32 g_snd_pcm_n;
+void th_snd_pcm_clear(void) { g_snd_pcm_n = 0; }
+// Copies up to max samples and clears the buffer. Returns the count.
+u32 th_snd_pcm_take(s8 *out, u32 max)
+{
+    u32 n = g_snd_pcm_n < max ? g_snd_pcm_n : max;
+    for (u32 i = 0; i < n; i++) out[i] = g_snd_pcm[i];
+    g_snd_pcm_n = 0;
+    return n;
+}
+// [mix rate, samples per frame, sample voices, DirectSound on, voices max]
+void th_snd_ds_info(u32 *out5)
+{
+    const SndStats *s = sound_stats();
+    out5[0] = MUS_MIX_RATE; out5[1] = MUS_MIX_N; out5[2] = MUS_SV; out5[3] = s->ds_on; out5[4] = s->voices_max;
+}

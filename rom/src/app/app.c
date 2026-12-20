@@ -79,6 +79,8 @@ void app_settings_save(void)
 }
 // Older records (shorter AppSettings, same SET_VER) load their prefix; newer fields keep
 // their defaults (M7+: bgm was appended, an M6 record still restores everything else).
+// M7+ sound levels: records without snd_rev used Off/Quiet/All (Quiet was the default). They
+// map to Off/Normal/All, so the UI sounds play after the update too (Quiet stays selectable).
 #define SET_LEN_MIN 12u
 __attribute__((unused)) static bool settings_load(void)
 {
@@ -95,6 +97,9 @@ __attribute__((unused)) static bool settings_load(void)
     g_set.lang = t.lang; g_set.lang_set = t.lang_set; g_set.cut = t.cut; g_set.kb_start = t.kb_start;
     g_set.motion = t.motion; g_set.sound = t.sound; g_set.hints = t.hints; g_set.speed = t.speed;
     g_set.bgm = t.bgm ? 1 : 0;
+    if (n <= offsetof(AppSettings, snd_rev) || t.snd_rev != 1) g_set.sound = t.sound >= 1 ? (u8)(t.sound + 1) : 0;
+    if (g_set.sound >= SND_LV_COUNT) g_set.sound = SND_LV_NORMAL;
+    g_set.snd_rev = 1;
     app_set_theme(t.theme, t.gamma);
     return true;
 }
@@ -142,6 +147,7 @@ void app_set_scene(u8 scene)
 {
     u8 prev = s_scene;
     if (scene != SCENE_TEXT_PAGE) app_hide_until_drawn();
+    if (scene != prev && prev != SCENE_NONE && scene != SCENE_TEXT_PAGE) sound_play(SND_TRANSITION);
     s_scene = scene;
     TC_SET(scene, scene);
     switch (scene) {
@@ -160,7 +166,8 @@ void app_init(void)
     g_set.cut = FONT_G9;
     g_set.lang = UI_LANG_EN;
     g_set.motion = 0;
-    g_set.sound = 1;
+    g_set.sound = SND_LV_NORMAL;
+    g_set.snd_rev = 1;
     g_set.bgm = 0;
     g_set.hints = 0;
     g_set.approvals = 0;

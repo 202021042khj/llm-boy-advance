@@ -36,7 +36,7 @@ static const Cat k_cats[CAT_COUNT] = {
         { T_ACTION, V_NONE,  STR_SETTINGS_LINK_TEST,    STR_VAL_LINK_OPEN,     1, STR_SETTINGS_DESC_LINK_TEST, SCENE_LINK_TEST },
         { T_INFO,   V_NONE,  STR_SETTINGS_LINK_STATUS,  STR_COUNT,             1, STR_COUNT, 0 } } },
     [CAT_SOUND] = { STR_CAT_SOUND, PK_ICON_SPEAKER, 2, {
-        { T_CYCLE,  V_SOUND, STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,     3, STR_SETTINGS_DESC_SOUND, 0 },
+        { T_CYCLE,  V_SOUND, STR_SETTINGS_SOUND,        STR_VAL_SOUND_OFF,     SND_LV_COUNT, STR_SETTINGS_DESC_SOUND, 0 },
         { T_TOGGLE, V_BGM,   STR_SETTINGS_BGM,          STR_COUNT,             0, STR_SETTINGS_DESC_BGM, 0 } } },
 };
 
@@ -243,8 +243,9 @@ static void change(int d, bool wrap)
         case 0: { int v = g_set.agent_mode + d; if (wrap) v = (v + 4) % 4; if (v < 0 || v > 3) return; g_set.agent_mode = (u8)v; break; }
         case 1: g_set.agent_mode = g_set.agent_mode == 2 ? 1 : 2; break;            // ask before edit off = Agent-Edit
         case 3: g_set.approvals = g_set.approvals ? 0 : 1; break;
-        default: return;                                                            // locked rows
+        default: sound_play(SND_BUZZ); return;                                      // locked rows
         }
+        sound_play(s_item == 0 && !wrap ? SND_CURSOR : SND_SELECT);
         app_send_agent_settings();
         for (int i = 0; i < AGENT_ITEMS; i++) draw_item(i);
         return;
@@ -256,7 +257,7 @@ static void change(int d, bool wrap)
     else if (it->type == T_CYCLE) {
         v = *pv + d;
         if (wrap) v = (v + it->count) % it->count;
-        if (v < 0 || v >= it->count) return;
+        if (v < 0 || v >= it->count) { sound_play(SND_BUZZ); return; }
     } else return;
     switch (it->var) {
     case V_SIZE:  app_set_cut((u8)v); break;
@@ -266,6 +267,9 @@ static void change(int d, bool wrap)
     case V_SPEED: app_set_speed((u8)v); break;
     default:      *pv = (u8)v; break;
     }
+    // apply the sound level now, so the confirmation is heard at the new level (Off: silent)
+    if (it->var == V_SOUND) sound_set_level(g_set.sound);
+    sound_play(it->type == T_CYCLE && !wrap ? SND_CURSOR : SND_SELECT);
     draw_item(s_item);
 }
 
@@ -286,15 +290,16 @@ void settings_update(void)
         if (rep & KEY_UP) c = (c + CAT_COUNT - 2) % CAT_COUNT;
         if (rep & KEY_DOWN) c = (c + 2) % CAT_COUNT;
         if ((rep & KEY_LEFT) && (c & 1)) c--;
-        if ((hit & KEY_RIGHT) && (c & 1)) { s_item = 0; set_pane(1); return; }
+        if ((hit & KEY_RIGHT) && (c & 1)) { sound_play(SND_SELECT); s_item = 0; set_pane(1); return; }
         if ((rep & KEY_RIGHT) && !(c & 1)) c++;
         if (c != s_cat) {
+            sound_play(SND_CURSOR);
             int old = s_cat;
             s_cat = (u8)c; s_item = 0;
             draw_tile(old); draw_tile(s_cat);
             draw_panel();
         }
-        if (hit & KEY_A) { s_item = 0; set_pane(1); return; }
+        if (hit & KEY_A) { sound_play(SND_SELECT); s_item = 0; set_pane(1); return; }
         if (hit & KEY_B) { app_settings_save(); app_set_scene(s_return); }
         return;
     }
@@ -302,6 +307,7 @@ void settings_update(void)
     if (rep & (KEY_UP | KEY_DOWN)) {
         int old = s_item;
         s_item = (rep & KEY_UP) ? (u8)((s_item + n - 1) % n) : (u8)((s_item + 1) % n);
+        if (s_item != old) sound_play(SND_CURSOR);
         draw_item(old);
         draw_item(s_item);
         draw_desc();
@@ -312,5 +318,5 @@ void settings_update(void)
     if (hit & KEY_A) change(+1, true);
     else if (rep & KEY_LEFT) change(-1, false);
     else if (rep & KEY_RIGHT) change(+1, false);
-    if (hit & KEY_B) set_pane(0);
+    if (hit & KEY_B) { sound_play(SND_BACK); set_pane(0); }
 }

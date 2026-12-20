@@ -55,6 +55,8 @@ static inline void dma3_fill32(u32 dst, const volatile u32 *val, u32 words)
 
 // ---------------------------------------------------------------------------
 void gfx_palette_set(const u16 *pal16) { s_pal_pending = pal16; }
+static const u16 *s_objpal_pending[4];
+void gfx_obj_palette_set(u8 bank, const u16 *pal16) { if (bank >= 1 && bank <= 3) s_objpal_pending[bank] = pal16; }
 
 void gfx_map_dirty_row(u8 bg, u8 row)
 {
@@ -232,6 +234,12 @@ void gfx_vblank_commit(void)
         s_pal_pending = 0;
         bytes += 64;
     }
+    for (u32 b = 1; b <= 3; b++)
+        if (s_objpal_pending[b]) {
+            dma3_copy32(MEM_PAL + 0x200 + b * 32, s_objpal_pending[b], 32 / 4);
+            s_objpal_pending[b] = 0;
+            bytes += 32;
+        }
 
     // 3. BG2/BG3 map rows.
     {

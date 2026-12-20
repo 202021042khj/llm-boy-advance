@@ -24,6 +24,9 @@ for (const n of names) {
     continue;
   }
   const r = d.romResult, ls = r.link, sio = d.sio, host = d.link.proto.host, app = d.link.proto.app;
+  // "<profile>@bgm": the same profile with the DirectSound BGM playing (scripts/test-t7.sh --bgm)
+  const base = n.split("@")[0], withBgm = base === "bgm" || n.endsWith("@bgm");
+  const snd = r.snd || {};
   const kbps = r.tputBps / 1000;
   const isrUs = ls.isrCount ? ls.isrCyclesTotal / ls.isrCount / 16.777216 : 0;
   // common to every profile
@@ -37,13 +40,17 @@ for (const n of names) {
   ck("no RX ring overflow", ls.rxOverflow === 0 && ls.lqOverflow === 0, `${ls.rxOverflow}/${ls.lqOverflow}`);
   ck("host: no packet abandoned", host.abandoned === 0, host.abandoned);
   ck("pump errors 0", d.pump.errors === 0, d.pump.errors);
-  switch (n) {
-    case "bgm": {
-      // reserved (linktest_publish): b31 BGM playing, b16-30 late main-loop passes, b0-15 sound_tick max cycles
-      const rv = r.reserved >>> 0;
-      ck("BGM playing during the link test", (rv >>> 31) === 1, `reserved ${rv.toString(16)}`);
-      ck("sound_tick max < 4000 cycles", (rv & 0xFFFF) > 0 && (rv & 0xFFFF) < 4000, rv & 0xFFFF);
-    }
+  if (withBgm) {
+    // reserved (linktest_publish): b31 BGM playing, b16-30 late main-loop passes, b0-15 sound_tick max cycles
+    const rv = r.reserved >>> 0;
+    ck("BGM playing during the link test", (rv >>> 31) === 1 && snd.dsOn === 1, `reserved ${rv.toString(16)} ds ${snd.dsOn}`);
+    // M7+ DirectSound mixer budget: <= 10 % of a frame (280,896 cycles), worst case incl. any IRQ in between
+    // (TM2 deltas: any IRQ taken meanwhile, the SIO ISR included, counts too)
+    ck("sample mixer max <= 10 % of a frame (28,090 cycles)", snd.mixMax > 0 && snd.mixMax <= 28090, snd.mixMax);
+    ck("sound_tick average <= 10 % of a frame", snd.tickAvg > 0 && snd.tickAvg <= 28090, snd.tickAvg);
+  }
+  switch (base) {
+    case "bgm":
     // falls through: same throughput / RTT bar as the baseline
     case "baseline":
       ck("throughput >= 10 KB/s", kbps >= 10, `${kbps.toFixed(2)} KB/s`);
@@ -110,6 +117,7 @@ for (const n of names) {
       isrUsPerWord: +isrUs.toFixed(2), isrCyclesMax: ls.isrCyclesMax, words: ls.wordsTotal,
       siRetry: ls.siRetryTotal, siBurstEnd: ls.siBurstEnd, crcErr: ls.crcErr, naks: ls.naksTx + ls.naksRx, dupRx: ls.dupRx, gapRx: ls.gapRx,
       bgm: (r.reserved >>> 31) === 1, framesLate: (r.reserved >>> 16) & 0x7FFF, sndTickMax: r.reserved & 0xFFFF,
+      sndTickAvg: snd.tickAvg, sndMixMax: snd.mixMax, sndVoicesMax: snd.voicesMax, mixRate: snd.mixRate,
       rewinds: ls.rewinds, hostRewinds: host.rewinds, statusRejected: ls.statusRejected, hostCrcErr: host.crcErr,
       noisyFlips: sio.noisyFlips, staleRepeats: sio.staleRepeats, stalls: d.pump.stalls, fps: d.fps,
     },

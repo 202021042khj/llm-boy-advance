@@ -212,6 +212,7 @@ static void show_page(u8 page)
 static void move_focus(int to)
 {
     int old = s_focus;
+    if (to != old) sound_play(SND_CURSOR);
     s_focus = (u8)to; s_moved = true;
     draw_cell(old); draw_cell(s_focus);
 }
@@ -229,7 +230,7 @@ int kanji_update(u16 hit, u16 rep, u8 *out, u32 *out_len, u32 *consumed)
     bool sel = key_held() & KEY_SELECT;
     if (sel && (rep & (KEY_LEFT | KEY_RIGHT)) && !s_offline) {
         int seg = (s_seg ? s_seg : s_seg_auto) + ((rep & KEY_LEFT) ? -1 : 1);
-        if (seg >= 1 && seg <= s_nch) { s_seg = (u8)seg; s_focus = 0; s_moved = false; for (int i = 0; i < KJ_CACHE; i++) s_cache[i].page = -1; send_query(0, 2); kanji_draw(); }
+        if (seg >= 1 && seg <= s_nch) { sound_play(SND_TAB); s_seg = (u8)seg; s_focus = 0; s_moved = false; for (int i = 0; i < KJ_CACHE; i++) s_cache[i].page = -1; send_query(0, 2); kanji_draw(); }
         return KJ_NONE;
     }
     if (n) {
@@ -241,15 +242,16 @@ int kanji_update(u16 hit, u16 rep, u8 *out, u32 *out_len, u32 *consumed)
         if (rep & KEY_DOWN) move_focus(s_focus + 2 < n ? s_focus + 2 : ((s_focus & 1) < n ? (s_focus & 1) : 0));
         if (rep & (KEY_LEFT | KEY_RIGHT)) move_focus((s_focus ^ 1) < n ? (s_focus ^ 1) : s_focus);
     }
-    if (hit & KEY_L) { if (s_page > 0) show_page((u8)(s_page - 1)); }
-    if (hit & KEY_R) { if (s_page + 1 < s_pages) show_page((u8)(s_page + 1)); }
-    if (hit & KEY_B) { kanji_close(); return KJ_CANCEL; }
+    if (hit & KEY_L) { if (s_page > 0) { sound_play(SND_PAGE); show_page((u8)(s_page - 1)); } else sound_play(SND_BUZZ); }
+    if (hit & KEY_R) { if (s_page + 1 < s_pages) { sound_play(SND_PAGE); show_page((u8)(s_page + 1)); } else sound_play(SND_BUZZ); }
+    if (hit & KEY_B) { sound_play(SND_BACK); kanji_close(); return KJ_CANCEL; }
     if ((hit & (KEY_A | KEY_START)) && n && s_focus < n) {
         const KjCand *c = &pg->c[s_focus];
         for (u32 i = 0; i < c->len; i++) out[i] = c->s[i];
         *out_len = c->len; *consumed = c->consumed;
         if (!s_local && !s_offline) { u8 b[3] = { s_qid, s_page, s_focus }; link_send(LBA_T_KANJI_COMMIT, b, 3); s_stats_c++; }
         s_open = false; s_wait = false;
+        if (!(hit & KEY_START)) sound_play(SND_SELECT);   // START: the send sound follows
         return (hit & KEY_START) ? KJ_COMMIT_SEND : KJ_COMMIT;
     }
     return KJ_NONE;

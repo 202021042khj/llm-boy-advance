@@ -138,6 +138,8 @@ void oam_shadow_reset(void);     // hide all 128, g_oam_used = 0
 // Palette: 16 colors (role order) copied to BG bank 0 and OBJ bank 0 at the
 // next commit. `pal16` must stay valid until then (use g_theme_pal[] in ROM).
 void gfx_palette_set(const u16 *pal16);
+// OBJ palette banks 1..3 (boot animation: logo sprites, glint shades). Same lifetime rule.
+void gfx_obj_palette_set(u8 bank, const u16 *pal16);
 
 // Tile uploads (OBJ tiles, BG2 chrome tiles, BG3 tiles). `src` must stay valid
 // until committed (ROM const or static EWRAM). Returns false if queue is full.

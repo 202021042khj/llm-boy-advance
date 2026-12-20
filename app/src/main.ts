@@ -75,6 +75,9 @@ function readRomResult(emu: Emu, gbaAddr: number): Record<string, unknown> | nul
   if (w(0) === LBAL_MAGIC) {
     const lt: Record<string, unknown> = Object.fromEntries(LBAL_FIELDS.map((k, i) => [k, w(i)]));
     lt.link = Object.fromEntries(LS_FIELDS.map((k, i) => [k, w(LBAL_FIELDS.length + i)]));
+    // M7+ DirectSound BGM numbers (rom/src/ui/linktest.c, after LinkStats)
+    const so = LBAL_FIELDS.length + LS_FIELDS.length;
+    lt.snd = { tickAvg: w(so), tickMax: w(so + 1), voicesMax: w(so + 2) & 0xffff, dsOn: w(so + 2) >>> 16, mixRate: w(so + 3), mixMax: w(so + 4) };
     return { addr: gbaAddr, present: true, kind: "linktest", ...lt };
   }
   if (w(0) !== SIOT_MAGIC) return { addr: gbaAddr, magic: w(0), present: false };

@@ -136,6 +136,7 @@ static void pq_drain(void)
         u32 n = s_pq[2] | (u32)s_pq[3] << 8;
         if (s_pq[0] == PQ_CARD) chatlog_card(s_pq + 4, n);
         else if (chatlog_append(s_pq[0], s_pq[1], s_pq + 4, n) == MB_ST_FULL) return;
+        if (s_busy && n && (s_pq[0] == MB_ROLE_MODEL || s_pq[0] == MB_ROLE_CODE)) sound_play(SND_TICK);   // All only, 8f rule
         if ((s_pq[1] & MB_APPEND_LINE_END) && s_pq[0] == MB_ROLE_MODEL && n) {
             u32 k = n < sizeof s_res.last_line - 1 ? n : sizeof s_res.last_line - 1;
             while (k && (s_pq[4 + k] & 0xC0) == 0x80) k--;
@@ -577,7 +578,7 @@ static u32 s_turn_f0;   // M7: frame of the last send (long-task jingle)
 static void send_message(void)
 {
     flush_preedit();
-    if (!s_in_len || s_busy) { draw_input(); return; }
+    if (!s_in_len || s_busy) { sound_play(SND_BUZZ); draw_input(); return; }
     int id = link_chat_send(s_in, s_in_len);
     if (id < 0) return;                              // offline queue full: keep the draft
     s_msg_id = id;
@@ -729,21 +730,22 @@ static void ap_update(u16 hit, u16 held)
     u16 fresh = hit & (u16)~s_ap.eject;
     if (s_ap.full) {   // full-text viewer inside the sheet
         u16 rep = key_repeat() | hit;
-        if ((rep & KEY_DOWN) && s_ap.full_off + 4 < s_ap.full_total) ap_full_req((u16)(s_ap.full_off + 1));
-        if ((rep & KEY_UP) && s_ap.full_off) ap_full_req((u16)(s_ap.full_off - 1));
-        if (fresh & KEY_B) { s_ap.full = 0; ap_relock(); draw_lower(); }
+        if ((rep & KEY_DOWN) && s_ap.full_off + 4 < s_ap.full_total) { sound_play(SND_CURSOR); ap_full_req((u16)(s_ap.full_off + 1)); }
+        if ((rep & KEY_UP) && s_ap.full_off) { sound_play(SND_CURSOR); ap_full_req((u16)(s_ap.full_off - 1)); }
+        if (fresh & KEY_B) { sound_play(SND_BACK); s_ap.full = 0; ap_relock(); draw_lower(); }
         return;
     }
     // B denies at once (new edge only, never the press that was down when the sheet opened)
     if (fresh & KEY_B) { ap_send(0, 0); return; }
     if (fresh & KEY_SELECT) {
         u8 v[4] = { 1, 2, (u8)s_ap.view, (u8)(s_ap.view >> 8) };
-        if (link_send(LBA_T_VIEW_OPEN, v, 4) == 0) { s_ap.full = 1; s_ap.full_total = 0; ap_full_req(0); draw_lower(); }
+        if (link_send(LBA_T_VIEW_OPEN, v, 4) == 0) { sound_play(SND_PAGE); s_ap.full = 1; s_ap.full_total = 0; ap_full_req(0); draw_lower(); }
         return;
     }
     if (fresh & KEY_L) {
         u8 w[5] = { 5, (u8)s_ap.req, (u8)(s_ap.req >> 8), (u8)(s_ap.req >> 16), (u8)(s_ap.req >> 24) };
         link_send(LBA_T_AGENT_CONTROL, w, 5);
+        sound_play(SND_SELECT);
         pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, "Asked the agent why");
     }
     if (s_ap.state == AP_RECEIVING) return;
@@ -777,12 +779,14 @@ static void rules_request(void) { s_rule_n = 0; s_rule_total = 0xFF; s_rule_i = 
 static void m5_overlay_update(u16 hit, u16 rep)
 {
     if (s_m5 == M5_MENU) {
-        if (rep & (KEY_UP | KEY_DOWN)) { s_menu_i = (u8)((s_menu_i + ((rep & KEY_UP) ? MENU_N - 1 : 1)) % MENU_N); draw_menu(); }
+        if (rep & (KEY_UP | KEY_DOWN)) { sound_play(SND_CURSOR); s_menu_i = (u8)((s_menu_i + ((rep & KEY_UP) ? MENU_N - 1 : 1)) % MENU_N); draw_menu(); }
         if (s_menu_i == 0 && (rep & (KEY_LEFT | KEY_RIGHT))) {
             int v = g_set.agent_mode + ((rep & KEY_LEFT) ? -1 : 1);
-            if (v >= 0 && v <= 3) { g_set.agent_mode = (u8)v; app_send_agent_settings(); draw_menu(); }
+            if (v >= 0 && v <= 3) { sound_play(SND_CURSOR); g_set.agent_mode = (u8)v; app_send_agent_settings(); draw_menu(); }
+            else sound_play(SND_BUZZ);
         }
         if (hit & KEY_A) {
+            sound_play(s_menu_i == 0 ? SND_MENU_CLOSE : SND_SELECT);
             switch (s_menu_i) {
             case 0: s_m5 = M5_OFF; draw_lower(); break;
             case 1: s_m5 = M5_CONFIRM; draw_lower(); break;
@@ -791,13 +795,14 @@ static void m5_overlay_update(u16 hit, u16 rep)
             default: s_m5 = M5_OFF; s_active = false; app_set_scene(SCENE_SETTINGS); return;
             }
         }
-        if (hit & (KEY_B | KEY_SELECT)) { s_m5 = M5_OFF; draw_lower(); }
+        if (hit & (KEY_B | KEY_SELECT)) { sound_play(SND_MENU_CLOSE); s_m5 = M5_OFF; draw_lower(); }
         return;
     }
     if (s_m5 == M5_CHATS) {
         int rows = s_cv_n + 1;
-        if (rep & (KEY_UP | KEY_DOWN)) { s_cv_i = (u8)((s_cv_i + ((rep & KEY_UP) ? rows - 1 : 1)) % rows); draw_chats(); }
+        if (rep & (KEY_UP | KEY_DOWN)) { sound_play(SND_CURSOR); s_cv_i = (u8)((s_cv_i + ((rep & KEY_UP) ? rows - 1 : 1)) % rows); draw_chats(); }
         if (hit & KEY_A) {
+            sound_play(SND_SELECT);
             if (s_cv_i == 0) { s_m5 = M5_CONFIRM; draw_lower(); return; }
             const CvItem *c = &s_cv[s_cv_i - 1];
             if (!(c->flags & 2)) {
@@ -806,21 +811,22 @@ static void m5_overlay_update(u16 hit, u16 rep)
             }
             s_m5 = M5_OFF; draw_lower(); return;
         }
-        if (hit & KEY_B) { s_m5 = M5_MENU; draw_lower(); }
+        if (hit & KEY_B) { sound_play(SND_BACK); s_m5 = M5_MENU; draw_lower(); }
         return;
     }
     if (s_m5 == M5_CONFIRM) {
         if (hit & KEY_A) {
+            sound_play(SND_SELECT);
             if (s_busy) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, S(STR_CHAT_STOP_FIRST));
             else { u8 c[5] = { 0, 0, 0, 0, 0 }; link_send(LBA_T_AGENT_CONTROL, c, 5); }
             s_m5 = M5_OFF; draw_lower();
-        } else if (hit & KEY_B) { s_m5 = M5_OFF; draw_lower(); }
+        } else if (hit & KEY_B) { sound_play(SND_BACK); s_m5 = M5_OFF; draw_lower(); }
         return;
     }
     if (s_m5 == M5_RULES) {
-        if (s_rule_n && (rep & (KEY_UP | KEY_DOWN))) { s_rule_i = (u8)((s_rule_i + ((rep & KEY_UP) ? s_rule_n - 1 : 1)) % s_rule_n); draw_rules(); }
-        if ((hit & KEY_A) && s_rule_n) { u8 r[2] = { (u8)s_rule_id[s_rule_i], (u8)(s_rule_id[s_rule_i] >> 8) }; if (link_send(LBA_T_RULE_REVOKE, r, 2) == 0) { s_rule_n = 0; s_rule_total = 0xFF; draw_rules(); } }
-        if (hit & KEY_B) { s_m5 = M5_OFF; draw_lower(); }
+        if (s_rule_n && (rep & (KEY_UP | KEY_DOWN))) { sound_play(SND_CURSOR); s_rule_i = (u8)((s_rule_i + ((rep & KEY_UP) ? s_rule_n - 1 : 1)) % s_rule_n); draw_rules(); }
+        if ((hit & KEY_A) && s_rule_n) { sound_play(SND_SELECT); u8 r[2] = { (u8)s_rule_id[s_rule_i], (u8)(s_rule_id[s_rule_i] >> 8) }; if (link_send(LBA_T_RULE_REVOKE, r, 2) == 0) { s_rule_n = 0; s_rule_total = 0xFF; draw_rules(); } }
+        if (hit & KEY_B) { sound_play(SND_MENU_CLOSE); s_m5 = M5_OFF; draw_lower(); }
     }
 }
 
@@ -863,31 +869,35 @@ void chat_update(void)
         OskKey k;
         u8 layer0 = osk_layer();
         if (osk_update(&k)) {
-            if (key_hit() & KEY_A) sound_play(SND_KEY);   // fresh press only, never auto-repeat
+            if (key_hit() & KEY_A) sound_play(SND_KEY);   // fresh press only, never auto-repeat (Normal+)
             switch (k.kind) {
             case OSK_K_BS:      backspace(); break;
             case OSK_K_SPACE:   if (s_kana_len || hangul_preedit(&s_hs)) flush_preedit(); else insert_cp(' '); draw_input(); break;
             case OSK_K_SEND:    send_message(); return;
             case OSK_K_LAYER:   if (osk_layer() != layer0) { flush_preedit(); draw_input(); app_send_focus(2, 2); } break;
             case OSK_K_REPLACE: flush_preedit(); delete_last(s_in, &s_in_len); insert_cp(k.cp); draw_input(); break;
-            case OSK_K_CONVERT: if (s_kana_len && kanji_open(s_kana, s_kana_len, false)) { s_m5 = M5_KANJI; s_res.kanji_open++; draw_input(); draw_hint(); } break;
+            case OSK_K_CONVERT: if (s_kana_len && kanji_open(s_kana, s_kana_len, false)) { sound_play(SND_MENU_OPEN); s_m5 = M5_KANJI; s_res.kanji_open++; draw_input(); draw_hint(); } break;
             default:            osk_key(&k); break;
             }
         }
-        if (rep & KEY_B) { if (!s_in_len && !hangul_preedit(&s_hs) && !s_kana_len && (hit & KEY_B)) { set_osk(false); return; } if (!s_busy || key_held_frames(KEY_B) < 16) backspace(); }
-        if (hit & KEY_L) { osk_toggle_shift(); }
-        if (hit & KEY_R) { if (s_kana_len || hangul_preedit(&s_hs)) flush_preedit(); else insert_cp(' '); draw_input(); }
-        if (hit & KEY_SELECT) { flush_preedit(); osk_next_layer(); draw_input(); app_send_focus(2, 2); }
+        if (rep & KEY_B) {
+            if (!s_in_len && !hangul_preedit(&s_hs) && !s_kana_len && (hit & KEY_B)) { sound_play(SND_MENU_CLOSE); set_osk(false); return; }
+            if (!s_busy || key_held_frames(KEY_B) < 16) { sound_play(SND_BACK); backspace(); }
+        }
+        if (hit & KEY_L) { sound_play(SND_TAB); osk_toggle_shift(); }
+        if (hit & KEY_R) { sound_play(SND_KEY); if (s_kana_len || hangul_preedit(&s_hs)) flush_preedit(); else insert_cp(' '); draw_input(); }
+        if (hit & KEY_SELECT) { sound_play(SND_TAB); flush_preedit(); osk_next_layer(); draw_input(); app_send_focus(2, 2); }
         if (hit & KEY_START) send_message();
         return;
     }
     int line = font_cut(g_set.cut)->line_px;
+    if (rep & (KEY_UP | KEY_DOWN)) sound_play(SND_PAGE);   // log scroll (8f rule: at most every 8 frames)
     if (rep & KEY_UP) chatlog_scroll(line);
     if (rep & KEY_DOWN) chatlog_scroll(-line);
-    if (hit & KEY_A) { set_osk(true); return; }
-    if (hit & KEY_L) chatlog_toggle_thoughts();   // thought blocks: collapsed "thought for Ns" <-> first 6 lines
+    if (hit & KEY_A) { sound_play(SND_MENU_OPEN); set_osk(true); return; }
+    if (hit & KEY_L) { sound_play(SND_TAB); chatlog_toggle_thoughts(); }   // thought blocks: collapsed "thought for Ns" <-> first 6 lines
     if (hit & KEY_START) send_message();
-    if (hit & KEY_SELECT) { s_menu_i = 0; s_m5 = M5_MENU; draw_lower(); return; }
+    if (hit & KEY_SELECT) { sound_play(SND_MENU_OPEN); s_menu_i = 0; s_m5 = M5_MENU; draw_lower(); return; }
     if ((key_released() & KEY_B) && !s_busy) { s_active = false; app_set_scene(SCENE_MODELS); }
 }
 

@@ -165,7 +165,7 @@ flowchart LR
 | L/R 의미 | 탭 / 페이지 / 블록 / 그룹 | "큰 덩어리 이동"으로 통일: 에이전트 화면은 **패널 전환(LOG→PLAN→OUT)**, 모델 선택은 그룹, diff는 헝크. 페이지는 `SELECT+↑↓`. 블록 이동은 로그 아이템 커서(↑↓). 예외: OSK가 열려 있으면 L/R은 OSK가 소유 |
 | OSK 버튼 | B=⌫ / L=⌫ 등 | **A=입력, B=⌫, L=Shift, R=Space, SELECT=레이어 순환(EN→한→かな→123→EN), START=전송**. かな 레이어에서 Shift는 히라가나↔가타카나, 탁점/반탁점/작은 가나는 격자 안의 토글 키(`゛` `゜` `小`) |
 | 한자 변환 | ROM 사전 / 호스트 | **호스트 변환**. ROM은 가나 읽기를 보내고 Rust가 후보 목록을 반환, ROM이 OSK 위 후보 줄에 표시한다. OSK 맨 윗줄에서 ↑로 후보 줄에 들어가 ←→로 고르고 A로 확정, ↓로 키보드 복귀(후보 줄 밖의 ←→는 OSK 커서 이동). 후보 응답은 `req_id`로 묶어 읽기가 바뀐 뒤 도착한 늦은 응답은 버린다. 링크 오프라인이면 가나 그대로 입력(후보 줄 숨김). 사전을 ROM에 넣지 않는다 |
-| 효과음 기본값 | On / Quiet | **Quiet**(승인, 오류, 링크 복구만). 키 클릭은 All에서만 |
+| 효과음 기본값 | On / Quiet | **Normal**(M7+: UI 효과음 + 알림). Quiet는 승인, 오류, 링크 복구만. 스트리밍 틱은 All에서만 (§4 사운드) |
 | 워크스페이스 밖 경로 | 차단 / 1회 허용 | 기본 **Rust가 차단**하고 오류 카드. 데스크톱 정책에서 허용했을 때만 HIGH 위험 승인으로 올라오며 1회 허용만 가능. 판정은 **정규화 후 최종 경로**로 한다(심볼릭 링크·정션·8.3 짧은 이름 해석, 대소문자 무시 비교). UNC(`\\server\`), `\\?\`·`\\.\` 장치 경로, 예약 장치명(`CON`, `NUL` 등), ADS(`file:stream`)는 거부. 워크스페이스 루트로 드라이브 루트, 사용자 홈, 앱 데이터/설정 폴더를 포함하는 경로는 설정할 수 없다(에이전트가 자기 정책 파일을 고치는 경로 차단). `run_command`는 경로 샌드박스 밖에서 사용자 권한으로 돈다는 점을 UI에 숨기지 않는다 |
 | 데스크톱에서 승인 | 콘솔 전용 / 먼저 온 쪽 | **승인 경로는 콘솔 하나**. 데스크톱 상태 스트립은 읽기 전용 미러이고 승인 버튼이 없다. PC 키보드는 조이패드 매핑(기본 X=A, Z=B)을 거쳐 콘솔 버튼으로만 전달된다. 승인 시트가 뜨면 ROM은 입력 포커스를 해제하므로 텍스트 모드는 자동으로 조이패드 모드로 바뀐다(Enter가 텍스트 전송으로 새거나 A로 오인되지 않음) |
 | SIO 모드 | Normal32 / UART / Link 설정 | v1은 **NORMAL_32, ROM 마스터**만. 설정에서 모드 선택 항목 제거 |
@@ -231,7 +231,7 @@ REG_WAITCNT = 0x4317;  // SRAM 8, WS0 3/1, WS2 8/8, prefetch on (홈브루 표�
 - **MOSAIC**: 부팅 워드마크와 재연결 같은 드문 전환에만 쓴다.
 - **OSK 슬라이드**: BG1에는 STATUS도 있으므로 BG1 전체 VOFS를 움직이지 않는다. 대신 4f 동안만 **HBlank DMA0**로 줄마다 `BG1HOFS, BG1VOFS, BG2HOFS, BG2VOFS`(`0x04000014–0x0400001B`, 4 halfword, dest increment+reload)를 쓴다. 테이블은 IWRAM `u16 slide_tbl[160][4]`(1,280B)이다. `y < rule_y` 줄은 VOFS 0, `y ≥ rule_y` 줄은 VOFS `d`(BG1 맵 행 20–31은 투명이라 아래에서 올라오는 것처럼 보인다). `d`는 `160 − rule_y`(4행 88px / 6행 118px)에서 0까지 ease-out 4f로 줄인다. 0번 줄 값은 VBlank ISR이 직접 쓴다. Motion = Reduced이면 슬라이드 없이 즉시 표시한다. HBlank DMA는 줄당 수 사이클 CPU를 멈추며, 시리얼 IRQ 지연은 그만큼만 늘어난다(ROM이 클록 마스터라 데이터 손실은 없다).
 
-### 3.4 OBJ (128개 중 약 24개, 4bpp, OBJ 팔레트 0 = BG 역할 미러)
+### 3.4 OBJ (128개 중 약 24개, 4bpp, OBJ 팔레트 0 = BG 역할 미러. 부팅 로고 애니메이션은 부팅 화면에서만 OBJ 32개·타일 205개·팔레트 뱅크 1–3)
 
 | OBJ | 크기 | 타일 | 비고 |
 |---|---|---|---|
@@ -314,7 +314,8 @@ IWRAM_CODE u16 glyph_lookup(u32 cp) {
 
 | 영역 | 용도 | 크기 |
 |---|---|---|
-| **IWRAM 32KB** | 블리터·UTF-8 디코더·`glyph_lookup`·ISR(ARM) | ≈6KB |
+| **IWRAM 32KB** | 블리터·UTF-8 디코더·`glyph_lookup`·ISR·샘플 믹서(ARM) | ≈6.6KB (예산 8KB) |
+| | DirectSound 더블 버퍼·누산기·보이스 (M7+) | ≈1.2KB |
 | | SIO RX 링 / TX 링 (워드 단위 SPSC, 2KB씩) | 4KB |
 | | OAM 섀도 | 1KB |
 | | OSK 슬라이드 HBlank DMA 테이블 | 1.25KB |
@@ -425,6 +426,7 @@ A type  ST send  L/R pane  SEL menu
 
 - 부팅 화면은 데스크 + 지평선(y112 하늘색 1px, 아래로 3px 간격 파랑/남색 줄무늬) + 로봇 마스코트(2x) + 로고 + `WELCOME` 창(`boot.welcome`, `ST START` 주 버튼, `SE MENU`) + 작업 표시줄(`hint.boot`, 트레이에 ROM 버전).
 - 로고(오리지널 워드마크): `LLM BOY`는 Galmuri11 2배, 굵게, 기울임(기준선 위 3px마다 1px), 3회 가로 겹침, 남색 8방향 외곽선 + deep 그림자(2,3), 흰색. 아래 2px 주황 선(x52–207, y46), `ADVANCE`는 Galmuri9 굵게 정자체 자간 +1, 흰색. 런타임에 FIXED 캔버스로 그리므로 별도 타일/VRAM을 쓰지 않는다. `POCKET OS` 문구는 쓰지 않는다.
+- 타이틀 애니메이션(M7+, Motion Full일 때만. Reduced면 정적 화면): 로고 띠(x48–240, y8–72)를 OBJ 16×32 24개로 떠서 위에서 떨어뜨리고 튕겨 28f에 내려앉힌다. 내려앉으면 BG에 로고를 다시 그리고 OBJ를 숨긴다. 이어서 360f마다 금빛 광택이 로고를 쓸고(OBJ 팔레트 뱅크 1–3), 로봇이 눈을 깜빡이고 안테나 불빛이 맥동하며, 책상 위 반짝임과 `Press START` 20/60f 깜빡임이 돈다. 모두 프레임 번호의 순수 함수이고, BG 캔버스는 두 번(낙하 전 지우기, 착지 때 다시 그리기)만 바뀐다. 정지 프레임은 정적 디자인(`d3_boot.png`)과 픽셀 단위로 같다. 골든: `tests/golden/scenes/m7_boot_anim.lua`(낙하·튕김·광택·깜빡임·반짝임·정지).
 - 다른 테마(Graphite, Paper 등)도 같은 레이아웃을 같은 역할로 그린다. 로고 면색만 Pocket 외 테마에서 ink-hi로 바꾼다.
 - M1 반영 범위: 부팅, STATUS/INPUT/HINT 크롬, Settings-lite 리스트. 아바타·말풍선·도구 미니 창·승인 모달·Settings 아이콘 격자는 M4에서 이 표대로 만든다.
 
@@ -541,7 +543,7 @@ B長押し 停止  ↑↓ スクロール
 
 | 버튼 | 동작 |
 |---|---|
-| `A` | 포커스 키 입력. 키면 반전 4f(Sound=All이면 클릭음) |
+| `A` | 포커스 키 입력. 키면 반전 4f(Sound=Normal 이상이면 클릭음) |
 | `B` | 백스페이스. 조합 중이면 단위 1개(한글 자모 / かな 1자)씩 지운다. 18f 후 3f 간격 반복. 빈 입력에서 누르면 OSK를 닫는다(초안 유지) |
 | `L` | 시프트. 탭 = 다음 1자만, 16f 안에 두 번 = 잠금(앰버 밑줄). かな에서는 히라가나↔가타카나 |
 | `R` | 스페이스. 조합 중인 것을 커밋하고 ASCII 공백 삽입 |
@@ -1051,7 +1053,7 @@ A type  ST queue  SEL menu
 | | LCD gamma | `Emulator / GBA hardware` | — |
 | | Typing speed | `Natural / Fast / Instant` | — |
 | | Motion | `Full / Reduced` | — |
-| | Sound | `Off / Quiet / All` | — |
+| | Sound | `Off / Quiet / Normal / All` (기본 Normal, M7+) | — |
 | | Music (배경 음악) | `On / Off` (기본 Off). SRAM 설정 레코드에 함께 저장 | — |
 | | Hints | `On / Off` | 새 `CAPS.rows` |
 | 입력 | Key repeat | `Slow / Normal / Fast` | — |
@@ -1071,7 +1073,7 @@ Theme                       Graphite
 LCD gamma                   Emulator
 Typing speed                 Natural
 Motion                          Full
-Sound                          Quiet
+Sound                         Normal
 Hints                             On
 Approvals                 Reads auto
 ----------------------------------------
@@ -1471,31 +1473,55 @@ ROM은 かな OSK 레이어의 preedit(히라가나 읽기, 최대 32자)를 보
 
 > 인터럽트 B 홀드는 2.3의 결정(30f)에 맞췄다. 초안 표의 45f는 오기로 본다.
 
-**Reduced motion**(기기 설정 또는 데스크톱 `prefers-reduced-motion`이 `CAPS`/`SETTINGS_CHANGED`로 전달): 슬라이드, 스크롤 이징, 타자기, 마퀴, 링크 점 펄스를 끄고 BLDY 페이드만 남긴다. 스피너는 정적 `…`, 캐럿은 깜빡이지 않는다. 홀드 채움 바는 유지(안전 기능).
+**Reduced motion**(기기 설정 또는 데스크톱 `prefers-reduced-motion`이 `CAPS`/`SETTINGS_CHANGED`로 전달): 슬라이드, 스크롤 이징, 타자기, 마퀴, 링크 점 펄스, 부팅 타이틀 애니메이션을 끄고 BLDY 페이드만 남긴다. 스피너는 정적 `…`, 캐럿은 깜빡이지 않는다. 홀드 채움 바는 유지(안전 기능).
 
-**사운드** (PSG만, DirectSound·샘플 없음. 같은 효과음은 8f 안에 반복하지 않는다. 구현 `rom/src/core/sound.c`)
+**사운드** (효과음과 드럼은 PSG, BGM 멜로디·반주는 DirectSound 샘플. 같은 효과음은 8f 안에 반복하지 않는다. 구현 `rom/src/core/sound.c`, `rom/src/core/mixer.iwram.c`)
 
-효과음은 하드웨어 볼륨 엔벨로프와 ch1 스윕으로 소리를 풍성하게 만든다. 여러 채널을 쓰는 효과음도 있다. 레벨 규칙은 바뀌지 않았다: Off는 PSG 전원을 끄고, Quiet는 굵게 표시한 3개만 낸다.
+레벨(설정 > 소리 > 소리): `Off / Quiet / Normal / All`, **기본 Normal**(M7+, 이전 기본은 Quiet).
+
+| 레벨 | 내는 소리 |
+|---|---|
+| Off | 없음. APU 전원을 끈다(PSG와 DirectSound 모두) |
+| Quiet | 알림 3개만(굵게 표시: 승인 필요, 오류, 링크 복구) |
+| **Normal** | 알림 + 모든 UI 효과음 + 채팅 효과음(전송, 답변 완료 등) |
+| All | Normal + 스트리밍 틱 |
+
+SRAM 호환: 설정 레코드에 `snd_rev`(1)를 붙였다. `snd_rev`가 없는 예전 레코드(Off/Quiet/All = 0/1/2)는 0→Off, 1→Normal, 2→All로 옮긴다. 예전 기본값 Quiet를 쓰던 사람도 업데이트 뒤 UI 효과음을 듣게 하려는 것이다. Quiet는 설정에서 다시 고를 수 있다. 프로토콜 `STATE_SYNC`의 sound 필드도 같은 0–3 값이다.
+
+효과음은 하드웨어 볼륨 엔벨로프와 ch1 스윕으로 소리를 풍성하게 만든다. 여러 채널을 쓰는 효과음도 있다.
 | 이벤트 | 채널/패턴 | 레벨 |
 |---|---|---|
-| 키 클릭 | ch4 노이즈 3f, vol 4에서 감쇠 (자동 반복 중 없음) | All |
-| 전송 | ch1 E6(위로 스윕)→B6, ch2가 3f 뒤 작은 B6 메아리 | All |
-| 답변 완료 | ch2 D6→G6, ch1 D6 받침 | All |
-| 도구 완료 | ch4 틱 2f + ch2 C7 블립 | All |
+| OSK 키 | ch4 틱 2f + ch2 G6 2f (새로 누를 때만, 자동 반복 중 없음) | Normal+ |
+| 전송 | ch1 E6(위로 스윕)→B6, ch2가 3f 뒤 작은 B6 메아리 | Normal+ |
+| 답변 완료 | ch2 D6→G6, ch1 D6 받침 | Normal+ |
+| 도구 완료 | ch4 틱 2f + ch2 C7 블립 | Normal+ |
 | **승인 필요** | ch2 A5 6f, 쉼 4f, A5 12f + ch1 E6 화음 (10초 뒤 1회 반복) | Quiet+ |
-| 허용 / 거부 | ch1 C6→G6→C7 상승 + ch2 E6 / ch1 G5→C5 하강(아래로 스윕) + ch4 둔탁음 | All |
-| 명령 종료 | 0이면 C6-E6-G6 2f씩→C7 + ch2 G6 / 비0이면 ch1 A3 12f 하강 스윕 + ch2 살짝 어긋난 A3(맥놀이) | All |
+| 허용 / 거부 | ch1 C6→G6→C7 상승 + ch2 E6 / ch1 G5→C5 하강(아래로 스윕) + ch4 둔탁음 | Normal+ |
+| 명령 종료 | 0이면 C6-E6-G6 2f씩→C7 + ch2 G6 / 비0이면 ch1 A3 12f 하강 스윕 + ch2 살짝 어긋난 A3(맥놀이) | Normal+ |
 | **오류** | ch4 노이즈 8f + ch2 A2 + ch1 A#2 하강 스윕, 2초에 1회 제한 | Quiet+ |
 | **링크 복구** | ch2 E6→A6 차임 + ch1 E7 반짝임 | Quiet+ |
-| 긴 작업(>10초) 완료 | C6-E6-G6-C7 3도 화음 징글 + `Done in 1m12s` 토스트 | All |
+| 긴 작업(>10초) 완료 | C6-E6-G6-C7 3도 화음 징글 + `Done in 1m12s` 토스트 | Normal+ |
+| 커서 이동 | ch2 A6 듀티 12.5% 2f. 목록·격자·설정 행·후보 줄·메뉴·대화 목록·규칙 목록 | Normal+ |
+| 선택 | ch1 C6→G6. 항목 열기, 값 바꾸기, 확인 | Normal+ |
+| 뒤로 | ch1 G6→C6, 조금 작게. B로 닫기·취소, OSK ⌫ | Normal+ |
+| 메뉴 열기 / 닫기 | ch1 E5 위로 스윕 + ch2 B6 메아리 / ch1 B5 아래로 스윕 | Normal+ |
+| 페이지 | ch4 부드러운 쓸림 + ch2 D7 틱. 페이지 단위 스크롤, 전문 보기 페이지 | Normal+ |
+| 탭 | ch2 E6→A6 빠르게. L/R 탭, OSK 레이어 전환(SELECT), 설정 패널 전환 | Normal+ |
+| 스트리밍 틱 | ch2 C7 1f 아주 작게. 모델 본문·코드가 화면에 찍힐 때. 8f 규칙 때문에 초당 최대 7.5회 | All |
+| 버즈 | ch1 A#2 + ch2 B2 6f. 안 되는 동작(잠긴 행, 빈 입력 전송, 목록 끝) | Normal+ |
+| 화면 전환 | ch1 C5 위로 스윕(12.5%) + ch4 바람 소리. 장면이 바뀔 때(전문 보기 페이지 제외) | Normal+ |
 
-**배경 음악(BGM)**: 설정 > 소리 > 배경 음악(`On / Off`, 기본 Off). 사운드 레벨이 Off가 아닐 때만 재생한다(Quiet에서도 재생).
-- 곡: 부팅·설정·모델 선택 등 채팅 밖 화면은 메인 테마 `Pocket Sunrise`(D장조, 150 BPM, 1마디 도입 + 16마디 루프 25.6초). 채팅 화면은 잔잔한 대기 루프 `Quiet Desk`(F장조, 80 BPM, 12마디 36초 루프). 두 곡 모두 이 프로젝트를 위해 새로 작곡했다.
-- 원본: `assets/music/*.mml`(MML 비슷한 텍스트). 빌드 때 `node tools/musgen`이 `rom/gen/music_data.{c,h}`로 바꾼다(마디 길이·루프 위치·채널 길이 검사).
-- 재생기: 채널 1–4(사각파 2, 웨이브 1, 노이즈 드럼 1). 듀티, 하드웨어 볼륨 엔벨로프, 게이트(음 길이 비율), 루프 지점. VBlank마다 메인 루프에서 1번 진행하고, 레지스터는 음이 바뀔 때만 쓴다. 타이머·DMA·IRQ를 쓰지 않는다.
-- 우선순위: 효과음이 자기가 쓰는 채널을 잠시 가져간다. BGM은 그동안에도 박자를 계속 센다. 효과음이 끝나면 그 채널에 아직 울리는 BGM 음을 다시 낸다(남은 길이 4f 이상일 때). 아니면 다음 음까지 조용히 둔다.
-- 예산: ROM 약 5.3KB(코드 + 효과음·곡 표), IWRAM 상태 178B, `sound_tick` 최악 약 3,150 사이클/프레임(약 1.1%). T7에서 BGM을 켜도 처리량과 RTT는 기준과 같다(`docs/m1/budget-report.md`).
-- 미리 듣기: `docs/sound/`(오프라인 PSG 모델로 렌더한 WAV).
+**배경 음악(BGM)**: 설정 > 소리 > 배경 음악(`On / Off`, **기본 Off**). 사운드 레벨이 Off가 아닐 때만 재생한다(Quiet에서도 재생).
+- 곡: 부팅·설정·모델 선택 등 채팅 밖 화면은 메인 테마 `Pocket Sunrise`(D장조, 150 BPM, 1마디 도입 + 16마디 루프 25.6초). 채팅 화면은 잔잔한 대기 루프 `Quiet Desk`(F장조, 80 BPM, 12마디 36초 루프). 두 곡 모두 이 프로젝트를 위해 새로 작곡했다. 다른 게임의 곡·샘플·멜로디는 쓰지 않는다.
+- 편곡(M7+): 멜로디와 반주는 DirectSound 샘플 보이스 5개, 드럼(메인)·셰이커(대기)는 PSG ch4. PSG ch1–3은 BGM이 쓰지 않으므로 효과음이 BGM을 끊지 않는다. 메인: 플루트 리드(A) → 브라스 리드(B), 피치카토 분산화음, 현악 패드, 베이스, 벨 응답구. 대기: 일렉트릭 피아노 멜로디, 하프 아르페지오, 현악 패드, 베이스, 벨.
+- 악기: `tools/musgen/samples.js`가 빌드 때 합성하는 오리지널 샘플 8개(strings, brass, epiano, pizz, flute, bass, bell, harp; 8비트 부호, 합계 29,742B). 가산 합성·FM·Karplus-Strong으로 만들고, 지속음은 루프 구간을 둔다.
+- 원본: `assets/music/*.mml`. 채널 5–9는 샘플 보이스(`inst 이름 smp sample=… vol= atk= dec= sus= rel= vib=지연,깊이,속도 gate=`). `node tools/musgen`이 `rom/gen/music_data.{c,h}`로 바꾼다(마디 길이·루프 위치·채널 종류 검사, 음높이 표, 샘플 표).
+- 믹서: 10,512Hz, 프레임당 176샘플(TM0 주기 1,596사이클 × 176 = 280,896 = 1프레임). 8비트 출력 더블 버퍼(176B × 2), 32비트 누산기. 보이스마다 20.12 고정소수 위치, 음높이는 `2^((n-60)/12)` 표, 16비트 ADSR(공격은 선형, 감쇠·해제는 반감기 곱셈), 64단계 사인 비브라토. 두 보이스씩 묶어 한 번에 더하고(누산기 읽기/쓰기 절반), 샘플 끝 검사는 구간마다 한 번만 한다. 코드는 IWRAM(ARM).
+- 하드웨어: **DirectSound A, FIFO A, TM0(샘플 클럭), DMA1(FIFO 공급)**. SOUNDCNT_H = 0x0306(+0x0800 FIFO 리셋), DS A 100%, 좌우, TM0. VBlank ISR이 2프레임마다 DMA1을 버퍼 처음부터 다시 시작한다(DMA1CNT_H 0xB640: FIFO 타이밍, 32비트, 반복). 믹싱은 메인 루프의 `sound_tick`에서 IRQ를 켠 채로 한다(링크 ISR을 막지 않음). BGM이 꺼지면 TM0·DMA1을 멈추고 DS A를 끈다. TM1은 쓰지 않는다(예비).
+- 순서기: 9채널(PSG 4 + 샘플 5), VBlank마다 1번 진행. PSG 레지스터는 음이 바뀔 때만 쓴다.
+- 우선순위: 효과음은 PSG ch1–3(드럼과 겹치는 효과음은 ch4도)을 잠시 가져간다. BGM은 그동안에도 박자를 계속 센다. ch4 드럼은 효과음이 끝나면 다음 타격부터 돌아온다.
+- 예산(`docs/m1/budget-report.md`, `docs/sound/directsound-report.md`): ROM 증가 약 37KB(≤300KB), IWRAM 약 3.6KB(믹서 코드 2.1KB + 버퍼·상태, ≤32KB), 믹서 최악 약 24,500사이클/프레임(8.7%, ≤10%), `sound_tick` 평균 약 17,800사이클(6.3%). T7(BGM 켬)에서 처리량 ≥10KB/s, RTT ≤3f, LINK_LOST 0.
+- 미리 듣기: `docs/sound/`(ROM 코드를 호스트에서 돌려 렌더한 WAV. 예전 PSG 편곡은 `*_psg.wav`).
 
 ---
 
@@ -1618,7 +1644,7 @@ ROM은 かな OSK 레이어의 preedit(히라가나 읽기, 최대 32자)를 보
 | `REG_SIOCNT` (시작) | 〃 | `0x5081` / `0x5083` | 위 값 + bit7 Start |
 | `REG_SIODATA32` | 0x04000120 (L), 0x04000122 (H) | TX 워드 / 완료 후 RX 워드 | 송수신 겸용 |
 | `REG_IE` | 0x04000200 | `\|= 0x0080` (IRQ_SERIAL), `\|= 0x0040` (IRQ_TIMER3, SI 재시도) | |
-| `REG_TM3CNT` | 0x0400010E | SI 재시도 원샷 타이머(약 32µs). TM0/TM1은 사운드용 | |
+| `REG_TM3CNT` | 0x0400010E | SI 재시도 원샷 타이머(약 32µs). TM0 + DMA1은 DirectSound BGM(FIFO A), TM1은 예비, TM2는 사이클 측정용 자유 카운터 | |
 
 - libtonc `tonc_memdef.h` 상수값(확인됨): `R_MODE_NORMAL=0x0000`, `SIO_MODE_32BIT=0x1000`, `SION_CLK_INT=0x0001`, `SION_2MHZ=0x0002`, `SIO_IRQ=0x4000`, `SIO_START=0x0080`. 따라서 `SIO_MODE_32BIT|SION_CLK_INT|SIO_IRQ = 0x5001`. 이 동치를 `static_assert`로 고정한다.
 - SIOCNT bit2(SI, 읽기 전용)는 **상대의 SO 레벨**이다. 0이면 슬레이브 준비, 1이면 미준비 또는 장치 없음(풀업).
@@ -2042,7 +2068,7 @@ GBA 기본 빌드는 `0x00007FFF`(Galmuri 전 컷이 11,172 한글·가나·JIS 
 | 36 | u8 | keyboard | 0 OSK, 1 PC 패스스루 허용 |
 | 37 | u8 | theme | 0 Graphite, 1 Paper, 2 Phosphor, 3 High contrast |
 | 38 | u8 | motion | 0 Full, 1 Reduced |
-| 39 | u8 | sound | 0 Off, 1 Quiet, 2 All |
+| 39 | u8 | sound | 0 Off, 1 Quiet, 2 Normal, 3 All (M7+) |
 | 40 | u32 | resume_session | SRAM의 마지막 host_session (0=없음) |
 | 44 | u16 | last_conv_id | |
 | 46 | u16 | last_msg_id | ROM이 마지막으로 부여한 msg_id |

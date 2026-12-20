@@ -174,7 +174,7 @@ bool osk_update(OskKey *out)
     if (s_col >= n) s_col = (u8)(n - 1);
     if (rep & KEY_LEFT) s_col = (u8)((s_col + n - 1) % n);
     if (rep & KEY_RIGHT) s_col = (u8)((s_col + 1) % n);
-    if (orow != s_row || ocol != s_col) { draw_key(orow, ocol, false); draw_key(s_row, s_col, true); }
+    if (orow != s_row || ocol != s_col) { sound_play(SND_CURSOR); draw_key(orow, ocol, false); draw_key(s_row, s_col, true); }
     if (!(key_hit() & KEY_A)) return false;
     out->kind = OSK_K_CHAR; out->cp = 0;
     if (s_row == BOTTOM) {

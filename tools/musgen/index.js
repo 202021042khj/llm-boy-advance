@@ -1,23 +1,35 @@
-// musgen - assets/music/*.mml -> rom/gen/music_data.h, music_data.c (PSG BGM tables)
+// musgen - assets/music/*.mml -> rom/gen/music_data.h, music_data.c (BGM tables)
+// Channels 1-4 are the PSG (ch4 = noise drums); channels 5-9 are DirectSound sample voices
+// (instrument kind smp: an original synthesized sample from ./samples.js, ADSR, vibrato,
+// volume; mono, no pan). The ROM mixes the sample voices at MIX_RATE into FIFO A.
 // Format: see the comment header of assets/music/main.mml.
 // only when their content changes. Exit 1 on any error (bar check, loop/length mismatch, range).
 //
 // Event stream per channel (read by rom/src/core/sound.c, once per frame):
-//   0x00 d        rest d frames (channel silent)
+//   0x00 d        rest d frames (PSG: channel silent; sample voice: release phase)
 //   0x01-0x7F d   note (MIDI number; ch4: drum table index + 1), sounds d frames
-//   0x80|i        instrument i (k_mus_inst), no time
+//   0x80|i        instrument i (PSG: k_mus_inst, sample voices: k_mus_sinst), no time
 //   0xFD d        hold: keep the current note d more frames (long notes)
 //   0xFE          loop point
 //   0xFF          end of track: jump to the loop point
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSamples } from './samples.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SRC = path.join(ROOT, 'assets', 'music');
 const GEN = path.join(ROOT, 'rom', 'gen');
 const FPS = 16777216 / 280896;        // 59.7275 Hz
 const WHOLE = 192;                    // ticks per whole note (48 per quarter)
+// DirectSound mixer: MIX_N samples per frame exactly (280896 cycles / MIX_N = TM0 period).
+// 224 -> 13,379 Hz; 176 -> 10,512 Hz (used: 13,379 Hz put the mixer over 10 % of a frame, see
+// docs/sound/directsound-report.md).
+const MIX_N = 176;
+const MIX_PERIOD = 280896 / MIX_N;
+const MIX_RATE = 16777216 / MIX_PERIOD;
+const NCH = 9, NSV = 5;               // 4 PSG + 5 sample voices
+const SAMPLES = buildSamples();
 
 // Wave shapes for ch3 (32 x 4-bit samples). Simple, original shapes.
 const WAVES = {
@@ -37,12 +49,12 @@ let errors = 0;
 const fail = (file, msg) => { console.error(`musgen: ${file}: ${msg}`); errors++; };
 
 function parseSong(file, text) {
-  const song = { file, id: null, title: '', tempo: 120, bar: WHOLE, insts: {}, ch: ['', '', '', ''] };
+  const song = { file, id: null, title: '', tempo: 120, bar: WHOLE, insts: {}, ch: Array(NCH).fill('') };
   for (const raw of text.split('\n')) {
     const line = raw.replace(/#.*/, '').trim();
     if (!line) continue;
     let m;
-    if ((m = line.match(/^([1-4]):(.*)$/))) { song.ch[+m[1] - 1] += ' ' + m[2]; continue; }
+    if ((m = line.match(/^([1-9]):(.*)$/))) { song.ch[+m[1] - 1] += ' ' + m[2]; continue; }
     const [kw, ...rest] = line.split(/\s+/);
     if (kw === 'id') song.id = rest[0];
     else if (kw === 'title') song.title = rest.join(' ');
@@ -50,9 +62,15 @@ function parseSong(file, text) {
     else if (kw === 'measure') { const [n, d] = rest[0].split('/').map(Number); song.bar = (WHOLE / d) * n; }
     else if (kw === 'inst') {
       const [name, kind, ...kv] = rest;
-      const o = { kind, duty: 2, vol: 10, env: 0, gate: 1, sweep: 0x08, wave: 'tri', level: 1, scale: 15 };
-      for (const p of kv) { const [k, v] = p.split('='); o[k] = k === 'wave' ? v : Number(v); }
-      if (!['sq', 'wave', 'noise'].includes(kind)) fail(file, `inst ${name}: kind ${kind}`);
+      const o = kind === 'smp'
+        ? { kind, sample: null, vol: 160, velo: 15, atk: 0, dec: 0, sus: 100, rel: 4, vib: [0, 0, 0], gate: 1 }
+        : { kind, duty: 2, vol: 10, env: 0, gate: 1, sweep: 0x08, wave: 'tri', level: 1, scale: 15 };
+      for (const p of kv) {
+        const [k, v] = p.split('=');
+        o[k] = k === 'wave' || k === 'sample' ? v : k === 'vib' ? v.split(',').map(Number) : Number(v);
+      }
+      if (!['sq', 'wave', 'noise', 'smp'].includes(kind)) fail(file, `inst ${name}: kind ${kind}`);
+      if (kind === 'smp' && !SAMPLES.some((x) => x.name === o.sample)) fail(file, `inst ${name}: sample ${o.sample}`);
       if (kind === 'wave' && !WAVES[o.wave]) fail(file, `inst ${name}: wave ${o.wave}`);
       song.insts[name] = o;
     } else fail(file, `unknown line: ${line}`);
@@ -137,9 +155,10 @@ function interpret(song, ci) {
       else {
         pitch = 12 * (oct + 1) + SEMI[t.v[0]];
         for (const c of t.v.slice(1)) pitch += c === '-' ? -1 : 1;
-        if (pitch < 36 || pitch > 108) fail(file, `pitch ${t.v} o${oct} out of range`);
+        if (pitch < (ci >= 4 ? 24 : 36) || pitch > 108) fail(file, `pitch ${t.v} o${oct} out of range`);
+        if ((ci >= 4) !== (inst.kind === 'smp')) fail(file, `@inst kind ${inst.kind} on channel ${ci + 1}`);
       }
-      ev.push({ pitch, ticks: n, inst: vol === null ? inst : { ...inst, vol } });
+      ev.push({ pitch, ticks: n, inst: vol === null ? inst : { ...inst, [inst.kind === 'smp' ? 'velo' : 'vol']: vol } });
       pos += n; break;
     }
     default: break;
@@ -163,6 +182,21 @@ function instIndex(o) {
   if (!instKey.has(key)) { instKey.set(key, instTab.length); instTab.push({ kind, duty, env, aux }); }
   return instKey.get(key);
 }
+// Sample instrument: smp index, vol (0-255, x velo/15), sus (0-255), dmul / rmul (per-frame
+// decay / release multipliers, /256), vibrato delay (frames), depth, speed (phase/frame, 256 =
+// one cycle), atk (per-frame envelope step, 16-bit envelope; 65535 = instant).
+const sinstTab = [], sinstKey = new Map();
+const halfMul = (hl) => (hl > 0 ? Math.max(1, Math.min(255, Math.round(256 * 0.5 ** (1 / hl)))) : 0);
+function sinstIndex(o) {
+  const smp = SAMPLES.findIndex((x) => x.name === o.sample);
+  const vol = Math.max(0, Math.min(255, Math.round(o.vol * Math.max(0, Math.min(15, o.velo)) / 15)));
+  const sus = Math.max(0, Math.min(255, Math.round(o.sus * 2.55)));
+  const r = { smp, vol, sus, dmul: halfMul(o.dec), rmul: halfMul(o.rel) || 1, vdel: o.vib[0] | 0, vdep: o.vib[1] | 0, vspd: o.vib[2] | 0,
+    atk: o.atk > 0 ? Math.max(1, Math.round(65535 / o.atk)) : 65535 };
+  const key = Object.values(r).join(',');
+  if (!sinstKey.has(key)) { sinstKey.set(key, sinstTab.length); sinstTab.push(r); }
+  return sinstKey.get(key);
+}
 function drumIndex(letter, scale) {
   const d = DRUMS[letter], vol = Math.max(1, Math.round((d.vol * scale) / 15));
   const key = `${letter},${vol}`;
@@ -178,7 +212,7 @@ function encode(song, ci, tr, frameAt) {
     const f = frameAt(tick + e.ticks) - frameAt(tick); tick += e.ticks;
     if (f <= 0) { fail(song.file, `ch${ci + 1}: event shorter than a frame at tick ${tick}`); continue; }
     if (!e.pitch) { dur(0x00, f, 0x00); continue; }
-    const ii = instIndex(e.inst);
+    const ii = ci >= 4 ? sinstIndex(e.inst) : instIndex(e.inst);
     if (ii > 0x7C) fail(song.file, 'too many instruments');
     if (ii !== lastInst) { it.push([0x80 | ii]); lastInst = ii; }
     const pitch = ci === 3 ? drumIndex(e.pitch, e.inst.scale ?? 15) + 1 : e.pitch;
@@ -202,7 +236,7 @@ const files = fs.existsSync(SRC) ? fs.readdirSync(SRC).filter((f) => f.endsWith(
 const songs = [];
 for (const f of files) {
   const song = parseSong(f, fs.readFileSync(path.join(SRC, f), 'utf8'));
-  const trs = [0, 1, 2, 3].map((ci) => interpret(song, ci));
+  const trs = [...Array(NCH).keys()].map((ci) => interpret(song, ci));
   const total = Math.max(...trs.map((t) => t.total));
   const loops = [...new Set(trs.filter((t) => t.events.length).map((t) => t.loopTick))];
   if (loops.length !== 1) fail(f, `loop points differ between channels: ${loops.join(', ')}`);
@@ -227,21 +261,40 @@ const rate = Array.from({ length: 128 }, (_, n) => {
 const hex = (a, w = 2) => a.map((v) => '0x' + v.toString(16).toUpperCase().padStart(w, '0'));
 const wrap = (items, per = 16) => { const l = []; for (let i = 0; i < items.length; i += per) l.push('    ' + items.slice(i, i + per).join(', ') + ','); return l.join('\n'); };
 
+// DirectSound: per-sample step at MIDI 60 (20.12 fixed point at MIX_RATE), pitch ratios /2^14
+const pitch = Array.from({ length: 128 }, (_, n) => Math.round(2 ** ((n - 60) / 12) * 16384));
+for (const sm of SAMPLES) sm.step60 = Math.round((sm.rate / MIX_RATE) * 2 ** ((60 - sm.root) / 12) * 4096);
+const smpBytes = SAMPLES.reduce((a, x) => a + x.data.length, 0);
+const chList = (s) => [...Array(NCH).keys()].map((ci) => `k_${s.id}_ch${ci + 1}`).join(', ');
+
 const h = `// GENERATED by tools/musgen from assets/music/*.mml - do not edit.
 #ifndef LBA_GEN_MUSIC_DATA_H
 #define LBA_GEN_MUSIC_DATA_H
 #include <tonc_types.h>
 
+#define MUS_NCH        ${NCH}       // 4 PSG channels + MUS_SV DirectSound sample voices
+#define MUS_SV         ${NSV}
+#define MUS_MIX_N      ${MIX_N}     // samples mixed per frame (exactly one frame at MUS_MIX_RATE)
+#define MUS_MIX_RATE   ${Math.round(MIX_RATE)}   // Hz (16777216 / MUS_MIX_PERIOD)
+#define MUS_MIX_PERIOD ${MIX_PERIOD}    // CPU cycles per sample = TM0 period
 typedef struct MusInst { u8 kind, duty, env, aux; } MusInst;   // kind 0 square, 1 wave, 2 noise
 typedef struct MusDrum { u8 env, nfreq; } MusDrum;
-typedef struct MusSong { const u8 *ch[4]; u16 loop_frames, total_frames; } MusSong;
+// Sample: 8-bit signed PCM in ROM. loop_len 0 = one-shot. step60 = 20.12 step at MIDI 60.
+typedef struct MusSample { const s8 *data; u32 len, loop_len, step60; } MusSample;
+// Sample instrument (see tools/musgen sinstIndex): envelope is 16-bit, vol 0-255.
+typedef struct MusSInst { u8 smp, vol, sus, dmul, rmul, vdel, vdep, vspd; u16 atk, pad; } MusSInst;
+typedef struct MusSong { const u8 *ch[MUS_NCH]; u16 loop_frames, total_frames; } MusSong;
 
 enum { BGM_NONE = 0,${songs.map((s, i) => ` BGM_${s.id.toUpperCase()} = ${i + 1},`).join('')} BGM_COUNT = ${songs.length + 1} };
+enum {${SAMPLES.map((x, i) => ` MUS_SMP_${x.name.toUpperCase()} = ${i},`).join('')} MUS_SMP_COUNT = ${SAMPLES.length} };
 
 extern const MusInst k_mus_inst[${instTab.length}];
 extern const MusDrum k_mus_drum[${drumTab.length}];
 extern const u8 k_mus_wave[${waveNames.length}][16];
 extern const u16 k_mus_rate[128];
+extern const u32 k_mus_pitch[128];
+extern const MusSample k_mus_smp[MUS_SMP_COUNT];
+extern const MusSInst k_mus_sinst[${Math.max(1, sinstTab.length)}];
 extern const MusSong k_mus_song[BGM_COUNT];
 #endif
 `;
@@ -253,16 +306,22 @@ c.push(`const u8 k_mus_wave[${waveNames.length}][16] = {`, ...waveNames.map((n) 
   return `    { ${hex(b).join(', ')} },   // ${n}`;
 }), '};');
 c.push('const u16 k_mus_rate[128] = {', wrap(hex(rate, 4), 12), '};');
-for (const s of songs) for (let ci = 0; ci < 4; ci++) c.push(`static const u8 k_${s.id}_ch${ci + 1}[${s.data[ci].length}] = {`, wrap(hex(s.data[ci])), '};');
-c.push('const MusSong k_mus_song[BGM_COUNT] = {', '    { { 0, 0, 0, 0 }, 0, 0 },',
-  ...songs.map((s) => `    { { k_${s.id}_ch1, k_${s.id}_ch2, k_${s.id}_ch3, k_${s.id}_ch4 }, ${s.loopFrames}, ${s.totalFrames} },   // ${s.title}`), '};', '');
+c.push('const u32 k_mus_pitch[128] = {', wrap(pitch.map(String), 12), '};');
+for (const sm of SAMPLES) c.push(`static const s8 k_smp_${sm.name}[${sm.data.length}] __attribute__((aligned(4))) = {   // root MIDI ${sm.root}, ${sm.rate.toFixed(1)} Hz${sm.loopLen ? `, loop ${sm.loopLen}` : ', one-shot'}`, wrap([...sm.data].map(String), 24), '};');
+c.push('const MusSample k_mus_smp[MUS_SMP_COUNT] = {', ...SAMPLES.map((x) => `    { k_smp_${x.name}, ${x.data.length}, ${x.loopLen}, ${x.step60} },`), '};');
+c.push(`const MusSInst k_mus_sinst[${Math.max(1, sinstTab.length)}] = {`, ...(sinstTab.length ? sinstTab : [{ smp: 0, vol: 0, sus: 0, dmul: 0, rmul: 1, vdel: 0, vdep: 0, vspd: 0, atk: 65535 }]).map((r) =>
+  `    { ${r.smp}, ${r.vol}, ${r.sus}, ${r.dmul}, ${r.rmul}, ${r.vdel}, ${r.vdep}, ${r.vspd}, ${r.atk}, 0 },   // ${SAMPLES[r.smp].name}`), '};');
+for (const s of songs) for (let ci = 0; ci < NCH; ci++) c.push(`static const u8 k_${s.id}_ch${ci + 1}[${s.data[ci].length}] = {`, wrap(hex(s.data[ci])), '};');
+c.push('const MusSong k_mus_song[BGM_COUNT] = {', `    { { ${Array(NCH).fill(0).join(', ')} }, 0, 0 },`,
+  ...songs.map((s) => `    { { ${chList(s)} }, ${s.loopFrames}, ${s.totalFrames} },   // ${s.title}`), '};', '');
 
 if (errors) { console.error(`musgen: ${errors} error(s)`); process.exit(1); }
 fs.mkdirSync(GEN, { recursive: true });
 const put = (n, txt) => { const p = path.join(GEN, n); if (!fs.existsSync(p) || fs.readFileSync(p, 'utf8') !== txt) { fs.writeFileSync(p, txt); console.log(`musgen: wrote rom/gen/${n}`); } };
 put('music_data.h', h);
 put('music_data.c', c.join('\n'));
-let bytes = instTab.length * 4 + drumTab.length * 2 + waveNames.length * 16 + 256 + BGM_SIZE();
-function BGM_SIZE() { return songs.reduce((a, s) => a + s.data.reduce((x, d) => x + d.length, 0) + 12, 12); }
+const seqBytes = songs.reduce((a, s) => a + s.data.reduce((x, d) => x + d.length, 0) + NCH * 4 + 4, 0);
+const bytes = instTab.length * 4 + drumTab.length * 2 + waveNames.length * 16 + 256 + 512 + SAMPLES.length * 16 + sinstTab.length * 12 + smpBytes + seqBytes;
 for (const s of songs) console.log(`musgen: ${s.id} "${s.title}" loop ${(s.loopFrames / FPS).toFixed(1)} s, total ${(s.totalFrames / FPS).toFixed(1)} s, ${s.data.map((d) => d.length).join('+')} B`);
-console.log(`musgen: ${songs.length} songs, ${instTab.length} instruments, ${drumTab.length} drums, ${bytes} B ROM data`);
+console.log(`musgen: ${SAMPLES.length} samples ${smpBytes} B (${SAMPLES.map((x) => `${x.name} ${x.data.length}`).join(', ')}), mix ${MIX_RATE.toFixed(0)} Hz x ${MIX_N}/frame`);
+console.log(`musgen: ${songs.length} songs, ${instTab.length} PSG + ${sinstTab.length} sample instruments, ${drumTab.length} drums, ${bytes} B ROM data`);

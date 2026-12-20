@@ -7,6 +7,7 @@
 #include "app/app.h"
 #include "link/link.h"
 #include "core/sound.h"
+#include "music_data.h"
 
 #define RTT_N        16
 #define RTT_LEN      16
@@ -27,6 +28,9 @@ typedef struct LinkTestResult {
     u32 tput_bytes, tput_frames, tput_bps, tput_tx_bytes, echo_bad, runs;
     u32 chat_queued, frame, reserved;   // reserved: BGM check, see linktest_publish
     LinkStats ls;
+    // M7+ DirectSound BGM: sound_tick cycles (average, max), voices max | DirectSound on << 16, mix rate,
+    // the sample mixer alone (max cycles, part of sound_tick)
+    u32 snd_avg, snd_max, snd_voices, snd_rate, snd_mix_max;
 } LinkTestResult;
 
 static u8  s_phase;
@@ -185,7 +189,7 @@ void linktest_update(void)
     }
     default: break;
     }
-    if (s_dirty || (f & 15) == 0) { draw_values(); s_dirty = 0; }
+    if (s_dirty || (f & 63) == 0) { draw_values(); s_dirty = 0; }
 }
 
 void linktest_publish(void)
@@ -206,6 +210,11 @@ void linktest_publish(void)
     const SndStats *ss = sound_stats();
     u32 late = g_frames_late > 0x7FFF ? 0x7FFF : g_frames_late;
     r->reserved = (ss->bgm ? 0x80000000u : 0) | late << 16 | ss->tick_max;
+    r->snd_avg = ss->tick_n ? ss->tick_sum / ss->tick_n : 0;
+    r->snd_max = ss->tick_max;
+    r->snd_voices = ss->voices_max | (u32)ss->ds_on << 16;
+    r->snd_rate = MUS_MIX_RATE;
+    r->snd_mix_max = ss->mix_max;
     const u32 *src = (const u32 *)ls;
     volatile u32 *dst = (volatile u32 *)&r->ls;
     for (u32 i = 0; i < sizeof(LinkStats) / 4; i++) dst[i] = src[i];

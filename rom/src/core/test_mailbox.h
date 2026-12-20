@@ -50,7 +50,8 @@ typedef enum MbCmd {
     MB_CMD_TEXT_PAGE   = 12,
     MB_CMD_LINK_PACKET = 13,  // M4: payload delivered as an incoming app packet, arg0 = LBA type (no link needed)  // SCENE_TEXT_PAGE only: payload drawn on BODY, arg0 = FontCutId, arg1 = PalRole fg
     MB_CMD_PREVIEW     = 14,  // design pass 2: M5 shapes with dummy data. arg0 0 off, 1 Settings Agent toggles/Risk, 2 chat READ card + APPROVE EDIT
-    MB_CMD_SOUND       = 15,  // M7: arg0 = SndId (0 = just set level), arg1 = sound level 0 off / 1 quiet / 2 all, | 4 BGM on, | 8 reset tick stats
+    MB_CMD_SOUND       = 15,  // M7: arg0 = SndId (0 = just set level), arg1 = sound level 0 off / 1 quiet / 2 normal / 3 all, | 4 BGM on, | 8 reset tick stats
+    MB_CMD_BOOT_ANIM   = 16,  // M7+: boot title animation. arg0 0 static (default), 1 play from frame arg1, 2 hold frame arg1
     MB_CMD_COUNT
 } MbCmd;
 
