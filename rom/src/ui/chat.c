@@ -62,7 +62,7 @@ static void draw_chip(void);
 #define AP_PREV_N     4
 #define AP_ROW_MAX    100
 enum { AP_NONE, AP_RECEIVING, AP_LOCKED, AP_ARMED, AP_SENT };
-enum { M5_OFF, M5_SHEET, M5_MENU, M5_RULES, M5_CONFIRM, M5_KANJI, M5_CHATS };
+enum { M5_OFF, M5_SHEET, M5_MENU, M5_RULES, M5_CONFIRM, M5_KANJI, M5_CHATS, M5_CVACT, M5_CVDEL };
 typedef struct Appr {
     u32 req, crc;
     u8  hash[8];
@@ -106,9 +106,20 @@ extern u32 g_models_rx, g_model_selected;
 
 // ------------------------------------------------------------------ M6 conversation list
 #define CV_MAX 16
-typedef struct CvItem { u16 id; u8 flags; char title[52]; char model[28]; } CvItem;
+typedef struct CvItem { u16 id; u8 flags; char title[100]; char model[28]; } CvItem;
 EWRAM_BSS static CvItem s_cv[CV_MAX];
 static u8 s_cv_n, s_cv_total = 0xFF, s_cv_i, s_cv_top;
+// List actions (START/R on an item): Open / Rename / Delete. Rename edits the title in the OSK
+// (the chat draft is stashed meanwhile), ≤ REN_MAX code points → CONV_RENAME. Delete asks
+// first and needs A held CV_DEL_HOLD frames (HIGH approval style) → CONV_DELETE.
+#define REN_MAX     24
+#define CV_DEL_HOLD 30
+static u8  s_act_i, s_del_fresh;
+static u16 s_del_hold;
+static bool s_ren;
+static u16 s_ren_id;
+EWRAM_BSS static u8 s_ren_stash[IN_MAX];
+static u16 s_ren_stash_len;
 static u8 s_offline_drawn, s_force_offline;
 static bool chat_offline(void)
 {
@@ -158,9 +169,11 @@ static void flush_preedit(void)
     for (u32 i = 0; i < s_kana_len && s_in_len < IN_MAX; i++) s_in[s_in_len++] = s_kana[i];
     s_kana_len = 0;
 }
+static int cp_count(const u8 *p, u32 n);
 static void insert_bytes(const u8 *b, u32 n)
 {
     if (s_in_len + n > IN_MAX) return;
+    if (s_ren && cp_count(s_in, s_in_len) + cp_count(b, n) > REN_MAX) { sound_play(SND_BUZZ); return; }
     for (u32 i = 0; i < n; i++) s_in[s_in_len++] = b[i];
 }
 static void insert_cp(u32 cp) { u8 b[4]; insert_bytes(b, (u32)utf8_put(b, cp)); }
@@ -199,7 +212,7 @@ static void draw_input(void)
     } else
     for (u32 i = 0; i < s_kana_len && pn < sizeof pb; i++) pb[pn++] = s_kana[i];
     for (u32 i = 0; i < s_pc_len && pn < sizeof pb; i++) pb[pn++] = s_pc_pre[i];
-    char cnt[12]; { int c = cp_count(s_in, s_in_len) + cp_count(pb, pn), m = IN_MAX, k = 0; char d[8]; int j = 0;
+    char cnt[12]; { int c = cp_count(s_in, s_in_len) + cp_count(pb, pn), m = s_ren ? REN_MAX : IN_MAX, k = 0; char d[8]; int j = 0;
         do { d[j++] = (char)('0' + c % 10); c /= 10; } while (c); while (j) cnt[k++] = d[--j];
         cnt[k++] = '/'; do { d[j++] = (char)('0' + m % 10); m /= 10; } while (m); while (j) cnt[k++] = d[--j]; cnt[k] = 0; }
     int cw = pk_text_r(IN_X + IN_W - 4, y + 4, cnt, FONT_G7, PK_BEV);
@@ -270,6 +283,9 @@ static void draw_hint(void)
     else if (s_m5 == M5_CONFIRM) pk_taskbar(S(STR_HINT_CONFIRM), 0);
     else if (s_m5 == M5_KANJI) pk_taskbar(S(STR_HINT_IME_SHEET), 0);
     else if (s_m5 == M5_CHATS) pk_taskbar(S(STR_HINT_CHATS), 0);
+    else if (s_m5 == M5_CVACT) pk_taskbar(S(STR_HINT_CHAT_ACT), 0);
+    else if (s_m5 == M5_CVDEL) pk_taskbar(S(STR_HINT_CHAT_DEL), 0);
+    else if (s_osk && s_ren) pk_taskbar(S(STR_HINT_RENAME), 0);
     else pk_taskbar(S(s_osk ? (osk_layer() == OSK_KANA ? STR_HINT_OSK_KANA : STR_HINT_OSK) : s_busy ? STR_HINT_STREAMING : chat_offline() ? STR_HINT_CHAT_OFFLINE : STR_HINT_CHAT), 0);
 }
 
@@ -447,6 +463,38 @@ static void chats_request(void)
     u8 r[2] = { 0, CV_MAX };
     link_send(LBA_T_CONV_LIST_REQ, r, 2);
 }
+// Action menu over the list: Open / Rename / Delete (Delete in red).
+#define ACT_N 3
+static void draw_cvact(void)
+{
+    static const StrId k[ACT_N] = { STR_CHAT_ACT_OPEN, STR_CHAT_ACT_RENAME, STR_CHAT_ACT_DELETE };
+    PkRect d = pk_window(70, 50, 100, 14 * ACT_N + 18, S(STR_CHAT_ACT_TITLE), PK_ICON_FILE);
+    pk_rect(d.x, d.y, d.w, d.h, PK_WHITE);
+    for (int i = 0; i < ACT_N; i++) {
+        int y = d.y + 2 + i * 14;
+        if (i == s_act_i) pk_rect(d.x + 1, y - 1, d.w - 2, 13, PK_SKY);
+        pk_text(d.x + 5, y, S(k[i]), FONT_G7, i == 2 ? PK_RED : PK_INK, d.w - 10);
+    }
+}
+static void cvdel_bar(PkRect d)
+{
+    int y = d.y + d.h - 3;
+    pk_rect(d.x + 4, y, 88, 1, PK_WHITE);
+    if (s_del_hold) pk_rect(d.x + 4, y, 88 * (s_del_hold > CV_DEL_HOLD ? CV_DEL_HOLD : s_del_hold) / CV_DEL_HOLD, 1, PK_RED);
+}
+static PkRect s_del_d;
+static void draw_cvdel(void)
+{
+    PkRect d = pk_window(20, 52, 200, 64, S(STR_CHAT_DEL_TITLE), PK_ICON_SHIELD); s_del_d = d;
+    pk_rect(d.x, d.y, d.w, d.h, PK_WHITE);
+    const CvItem *c = &s_cv[s_cv_i ? s_cv_i - 1 : 0];
+    TextStyle st = { FONT_G9, PK_INK, 0, 0 };
+    text_draw(CANVAS_FIXED, d.x + 4, d.y, c->title[0] ? c->title : S(STR_CHAT_CHATS_EMPTY), &st, d.w - 8);
+    pk_text(d.x + 4, d.y + 14, S(STR_CHAT_DEL_CONFIRM), FONT_G7, PK_DARK, d.w - 8);
+    pk_button(d.x + 4, d.y + 28, 88, S(STR_CHAT_DEL_HOLD), "A", true);
+    pk_button(d.x + 96, d.y + 28, 60, S(STR_CHAT_NO), "B", false);
+    cvdel_bar(d);
+}
 static void draw_rules(void)
 {
     PkRect d = pk_window(10, 30, 220, 110, S(STR_CHAT_RULES_TITLE), PK_ICON_SHIELD);
@@ -474,7 +522,7 @@ static void set_view(int h)
 static void draw_lower(void)
 {
     // M5 overlays reach above LOWER_Y: repaint from the sheet top when one opens or closes
-    const int top = (s_m5 == M5_CHATS || s_m5_drawn == M5_CHATS) ? CV_Y - 1 : (s_m5 == M5_MENU || s_m5_drawn == M5_MENU) ? MENU_Y - 1 : ((s_m5 && s_m5 != M5_KANJI) || (s_m5_drawn && s_m5_drawn != M5_KANJI)) ? SH_Y - 2 : LOWER_Y;
+    const int top = (s_m5 == M5_CHATS || s_m5_drawn == M5_CHATS || s_m5 == M5_CVACT || s_m5_drawn == M5_CVACT || s_m5 == M5_CVDEL || s_m5_drawn == M5_CVDEL) ? CV_Y - 1 : (s_m5 == M5_MENU || s_m5_drawn == M5_MENU) ? MENU_Y - 1 : ((s_m5 && s_m5 != M5_KANJI) || (s_m5_drawn && s_m5_drawn != M5_KANJI)) ? SH_Y - 2 : LOWER_Y;
     s_m5_drawn = s_m5;
     pk_rect(2, top, 236, 143 - top, PK_FACE);
     pk_rect(1, 144, 238, 1, PK_BEV);
@@ -485,6 +533,8 @@ static void draw_lower(void)
     if (s_m5 == M5_SHEET) { set_view(SH_Y - VIEW_Y - 2); draw_sheet(); }
     else if (s_m5 == M5_MENU) { set_view(MENU_Y - VIEW_Y - 2); draw_menu(); }
     else if (s_m5 == M5_CHATS) { set_view(CV_Y - VIEW_Y - 2); draw_chats(); }
+    else if (s_m5 == M5_CVACT) { set_view(CV_Y - VIEW_Y - 2); draw_chats(); draw_cvact(); }
+    else if (s_m5 == M5_CVDEL) { set_view(CV_Y - VIEW_Y - 2); draw_chats(); draw_cvdel(); }
     else if (s_m5 == M5_KANJI) { set_view(OSK_VIEW_H); kanji_draw(); }
     else if (s_m5 == M5_RULES) { set_view(30 - VIEW_Y - 2); draw_rules(); }
     else if (s_m5 == M5_CONFIRM) { set_view(52 - VIEW_Y - 2); draw_confirm(); }
@@ -574,9 +624,52 @@ void chat_preview_m5(void)
     draw_lower();
 }
 
+// Rename: start (stash the draft, load the title), finish (send or cancel, restore the draft).
+static void ren_restore(void)
+{
+    for (u16 i = 0; i < s_ren_stash_len; i++) s_in[i] = s_ren_stash[i];
+    s_in_len = s_ren_stash_len; s_ren = false;
+}
+static void ren_start(const CvItem *c)
+{
+    flush_preedit();
+    for (u16 i = 0; i < s_in_len; i++) s_ren_stash[i] = s_in[i];
+    s_ren_stash_len = s_in_len;
+    s_in_len = 0;
+    const u8 *p = (const u8 *)c->title, *e = p; while (*e) e++;
+    for (int k = 0; p < e && k < REN_MAX; k++) { const u8 *q = p; utf8_next(&p, e); while (q < p && s_in_len < IN_MAX) s_in[s_in_len++] = *q++; }
+    s_ren = true; s_ren_id = c->id;
+    s_m5 = M5_OFF;
+    set_osk(true);
+}
+static void ren_finish(bool ok)
+{
+    flush_preedit();
+    if (ok) {
+        const u8 *p = s_in, *e = s_in + s_in_len;      // preedit flush may add one past the limit
+        for (int k = 0; p < e && k < REN_MAX; k++) utf8_next(&p, e);
+        u32 n = (u32)(p - s_in);
+        bool blank = true; for (u32 i = 0; i < n; i++) if (s_in[i] != ' ') blank = false;
+        if (blank) { sound_play(SND_BUZZ); draw_input(); return; }
+        u8 b[3 + REN_MAX * 4]; b[0] = (u8)s_ren_id; b[1] = (u8)(s_ren_id >> 8); b[2] = (u8)n;
+        for (u32 i = 0; i < n; i++) b[3 + i] = s_in[i];
+        link_send(LBA_T_CONV_RENAME, b, 3 + n);
+        for (int i = 0; i < s_cv_n; i++) if (s_cv[i].id == s_ren_id) {   // show it at once (no list round trip)
+            u32 m = n < sizeof s_cv[i].title - 1 ? n : sizeof s_cv[i].title - 1;
+            for (u32 j = 0; j < m; j++) s_cv[i].title[j] = (char)s_in[j];
+            s_cv[i].title[m] = 0;
+        }
+        sound_play(SND_SELECT);
+    } else sound_play(SND_BACK);
+    ren_restore();
+    s_m5 = M5_CHATS;
+    set_osk(false);
+}
+
 static u32 s_turn_f0;   // M7: frame of the last send (long-task jingle)
 static void send_message(void)
 {
+    if (s_ren) { ren_finish(true); return; }
     flush_preedit();
     if (!s_in_len || s_busy) { sound_play(SND_BUZZ); draw_input(); return; }
     int id = link_chat_send(s_in, s_in_len);
@@ -688,6 +781,7 @@ static void ap_open_req(const u8 *p, u16 len)
     // the sheet outranks OSK / menu / other screens (OSK draft kept)
     if (app_scene() != SCENE_CHAT) app_set_scene(SCENE_CHAT);
     if (s_osk) { flush_preedit(); s_osk = false; }
+    if (s_ren) ren_restore();
     s_m5 = M5_SHEET;
     if (s_active) draw_lower();
 }
@@ -811,7 +905,56 @@ static void m5_overlay_update(u16 hit, u16 rep)
             }
             s_m5 = M5_OFF; draw_lower(); return;
         }
+        if (hit & (KEY_START | KEY_R)) {
+            if (s_cv_i == 0) { sound_play(SND_BUZZ); return; }
+            sound_play(SND_MENU_OPEN); s_act_i = 0; s_m5 = M5_CVACT; draw_lower(); return;
+        }
         if (hit & KEY_B) { sound_play(SND_BACK); s_m5 = M5_MENU; draw_lower(); }
+        return;
+    }
+    if (s_m5 == M5_CVACT) {
+        const CvItem *c = &s_cv[s_cv_i - 1];
+        if (rep & (KEY_UP | KEY_DOWN)) { sound_play(SND_CURSOR); s_act_i = (u8)((s_act_i + ((rep & KEY_UP) ? ACT_N - 1 : 1)) % ACT_N); draw_cvact(); }
+        if (hit & KEY_A) {
+            if (s_act_i == 0) {
+                sound_play(SND_SELECT);
+                if (!(c->flags & 2)) {
+                    if (s_busy) pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, S(STR_CHAT_STOP_FIRST));
+                    else { u8 b[2] = { (u8)c->id, (u8)(c->id >> 8) }; if (link_send(LBA_T_CONV_OPEN, b, 2) == 0) s_res.conv_opens++; }
+                }
+                s_m5 = M5_OFF; draw_lower(); return;
+            }
+            if (s_busy && (c->flags & 2)) {   // the running conversation: stop it first
+                sound_play(SND_BUZZ); pq_push_str(MB_ROLE_SYSTEM, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, S(STR_CHAT_STOP_FIRST));
+                s_m5 = M5_OFF; draw_lower(); return;
+            }
+            sound_play(SND_SELECT);
+            if (s_act_i == 1) { ren_start(c); return; }
+            s_del_hold = 0; s_del_fresh = 0; s_m5 = M5_CVDEL; draw_lower(); return;
+        }
+        if (hit & (KEY_B | KEY_START | KEY_R)) { sound_play(SND_BACK); s_m5 = M5_CHATS; draw_lower(); }
+        return;
+    }
+    if (s_m5 == M5_CVDEL) {
+        u16 held = key_held();
+        if (hit & KEY_A) { s_del_fresh = 1; s_del_hold = 0; }   // the press must start on this sheet
+        if ((held & KEY_A) && s_del_fresh) {
+            s_del_hold++;
+            if ((s_del_hold & 3) == 0) cvdel_bar(s_del_d);
+            if (s_del_hold >= CV_DEL_HOLD) {
+                const CvItem *c = &s_cv[s_cv_i - 1];
+                u8 b[2] = { (u8)c->id, (u8)(c->id >> 8) };
+                link_send(LBA_T_CONV_DELETE, b, 2);
+                sound_play(SND_SELECT);
+                s_del_hold = 0; s_del_fresh = 0;
+                s_m5 = M5_CHATS; chats_request(); draw_lower();   // the bridge answers with the new list
+                return;
+            }
+        } else if (s_del_fresh) {
+            if (s_del_hold) sound_play(SND_BUZZ);   // released early: nothing is deleted
+            s_del_hold = 0; s_del_fresh = 0; cvdel_bar(s_del_d);
+        }
+        if (hit & KEY_B) { sound_play(SND_BACK); s_m5 = M5_CHATS; draw_lower(); }
         return;
     }
     if (s_m5 == M5_CONFIRM) {
@@ -854,7 +997,7 @@ void chat_update(void)
 {
     u16 hit = key_hit(), rep = key_repeat() | hit, held = key_held();
     // STOP: B held 30 frames while a turn runs (spec 8.9.2), OSK closed or input empty
-    if (s_busy && (held & KEY_B) && key_held_frames(KEY_B) >= STOP_HOLD_F && !s_stop_sent && (!s_osk || !s_in_len)) {
+    if (s_busy && (held & KEY_B) && key_held_frames(KEY_B) >= STOP_HOLD_F && !s_stop_sent && !s_ren && (!s_osk || !s_in_len)) {
         u8 p[5] = { (u8)s_turn, (u8)(s_turn >> 8), 0, 0, 0 };
         if (link_send(LBA_T_STOP, p, 5) == 0) { s_stop_sent = 1; s_res.stops_sent++; s_state = ST_STOPPING; s_b_long = 1; draw_chip(); }
     }
@@ -880,6 +1023,8 @@ void chat_update(void)
             default:            osk_key(&k); break;
             }
         }
+        if (s_ren && (hit & KEY_B)) { ren_finish(false); return; }
+        if (s_ren && (rep & KEY_B)) return;
         if (rep & KEY_B) {
             if (!s_in_len && !hangul_preedit(&s_hs) && !s_kana_len && (hit & KEY_B)) { sound_play(SND_MENU_CLOSE); set_osk(false); return; }
             if (!s_busy || key_held_frames(KEY_B) < 16) { sound_play(SND_BACK); backspace(); }

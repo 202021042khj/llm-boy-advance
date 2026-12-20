@@ -111,6 +111,8 @@
 #define LBA_T_CONV_LIST_REQ  0x2Au
 #define LBA_T_CONV_ITEM      0x2Bu
 #define LBA_T_CONV_OPEN      0x2Cu
+#define LBA_T_CONV_RENAME    0x2Fu   // list actions (spec §8 table, §8.8.4)
+#define LBA_T_CONV_DELETE    0x38u
 #define LBA_T_KANJI_QUERY    0x34u
 #define LBA_T_KANJI_CANDIDATES 0x35u
 #define LBA_T_KANJI_COMMIT   0x36u

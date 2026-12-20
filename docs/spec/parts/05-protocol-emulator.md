@@ -401,6 +401,7 @@ GBA 기본 빌드는 `0x00007FFF`(Galmuri 전 컷이 11,172 한글·가나·JIS 
 | 0x2C | CONV_OPEN | R→H | P2 | 대화 열기 |
 | 0x2D | CONV_NEW | R→H | P2 | 새 대화 |
 | 0x2E | CONV_RESET | H→R | P2 | 화면 로그 비우기(재전송 직전) |
+| 0x2F | CONV_RENAME | R→H | P2 | 대화 이름 바꾸기(사용자 제목) |
 | 0x30 | FOCUS | R→H | P2 | 입력 포커스와 화면 |
 | 0x31 | INPUT_COMMIT | H→R | P2 | 확정 텍스트(PC/OS IME) |
 | 0x32 | INPUT_COMPOSE | H→R | P2 | 조합 중 텍스트(preedit) |
@@ -408,6 +409,7 @@ GBA 기본 빌드는 `0x00007FFF`(Galmuri 전 컷이 11,172 한글·가나·JIS 
 | 0x34 | KANJI_QUERY | R→H | P2 | 가나 읽기 → 한자 후보 요청 |
 | 0x35 | KANJI_CANDS | H→R | P2 | 후보 목록 |
 | 0x36 | KANJI_PICK | R→H | P3 | 선택 결과(학습) |
+| 0x38 | CONV_DELETE | R→H | P2 | 대화 삭제(파일과 기록) |
 | 0x40 | STATUS | H→R | P2 | 턴/에이전트 상태 칩 |
 | 0x41 | HEARTBEAT | H→R | P2 | 턴 진행 중 1초 생존 신호 |
 | 0x42 | CARD_UPSERT | H→R | P3 | 도구 카드 생성/갱신 |
@@ -597,6 +599,8 @@ ROM 처리: `byte_off == 현재 길이` → 이어 붙임. `<` → 겹치는 앞
 **0x2C CONV_OPEN**: `u16 conv_id`. 응답 `CONV_RESET` → 최근 블록 → `HIST_DONE`.
 **0x2D CONV_NEW**: `u8 mode`. 응답 `CONV_RESET{new conv_id}`.
 **0x2E CONV_RESET**: `u16 conv_id, u8 reason(0 open, 1 new, 2 rewrap_caps, 3 clear)`. ROM은 로그 표시를 비운다. 입력 초안은 SRAM에 남는다.
+**0x2F CONV_RENAME**: `u16 conv_id, str8 title`. 제목은 최대 24 코드포인트(G9 목록 한 줄 폭). 호스트는 제어 문자를 지우고 공백을 합친 뒤 24자로 자르며, 비면 무시한다. 대화에 `title_user` 표시를 저장해 첫 메시지 자동 제목이 덮어쓰지 않는다. 목록 순서와 `updated`는 바꾸지 않는다. 응답 `TOAST`(성공 / 없는 대화). ROM은 목록의 제목을 바로 바꿔 보여 준다.
+**0x38 CONV_DELETE**: `u16 conv_id`. 호스트는 대화 파일과 기록을 지운다. 열린 대화를 지우면 남은 대화 중 가장 최근 것으로 바꾼다(`CONV_RESET{open}` → 최근 블록 → `HIST_DONE`). 남은 대화가 없으면 빈 새 대화를 만든다(`CONV_RESET{new}`). 열린 대화에서 턴이 진행 중이면 거절한다(`TOAST` Stop the agent first). 응답 `TOAST`. ROM은 보낸 뒤 `CONV_LIST_REQ`로 목록을 다시 받는다. (0x2F, 0x38은 §8 표의 빈 번호다. 0x37은 M6 KANJI_CANCEL이 쓴다.)
 
 #### 8.8.5 에이전트 상태, 카드, 플랜, 제어
 

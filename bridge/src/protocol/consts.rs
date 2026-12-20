@@ -129,3 +129,6 @@ pub const T_KANJI_CANCEL: u8 = 0x37;
 pub const T_CONV_LIST_REQ: u8 = 0x2A;
 pub const T_CONV_ITEM: u8 = 0x2B;
 pub const T_CONV_OPEN: u8 = 0x2C;
+// Conversation list actions (spec §8 table, §8.8.4): free IDs next to CONV_*.
+pub const T_CONV_RENAME: u8 = 0x2F;
+pub const T_CONV_DELETE: u8 = 0x38;

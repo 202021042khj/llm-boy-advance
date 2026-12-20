@@ -117,6 +117,7 @@ struct Inner {
     // M6
     convs: ConvStore,
     conv_title: String,
+    conv_title_user: bool,
     conv_created: u64,
     conv_model: Option<(String, String)>,
     ime: ImeJa,
@@ -151,7 +152,7 @@ impl ChatEngine {
             cut: wrap::metrics::FONT_G9, text_px: wrap::breaker::TEXT_PX, focus: 0, input_seq: 0, err_id: 0, out: vec![], stats: EngineStats::default(), known: vec![],
             conv: 1, mode: Mode::Chat, agent: Arc::new(Mutex::new(AgentSession { mode: Mode::Chat, ..Default::default() })), env: Arc::new(ToolEnv::new(None)), gate: Gate::new(),
             appr_q: VecDeque::new(), appr_open: None, views: vec![], open_views: vec![], card_blocks: vec![], tick: None, text_tools: vec![],
-            convs: ConvStore::open(cfg_path.as_ref().map(|p| p.with_file_name("conversations"))), conv_title: String::new(), conv_created: 0, conv_model: None,
+            convs: ConvStore::open(cfg_path.as_ref().map(|p| p.with_file_name("conversations"))), conv_title: String::new(), conv_title_user: false, conv_created: 0, conv_model: None,
             ime: ImeJa::new(cfg_path.as_ref().and_then(|p| p.parent())), ui_lang: 1, ui_lang_hint: locale_hint() }),
             audit: Arc::new(Audit::new(cfg_path.as_ref().map(|p| p.with_file_name("audit.jsonl")))),
             rt, secrets, cfg_path, fixed_models: fixed });
@@ -292,6 +293,11 @@ impl ChatEngine {
             T_KANJI_CANCEL => g.ime.on_cancel(p),
             T_CONV_LIST_REQ => { g.stats.conv_lists += 1; let (off, n) = (p.first().copied().unwrap_or(0), p.get(1).copied().unwrap_or(16).clamp(1, 32)); send_conv_list(&mut g, off, n); },
             T_CONV_OPEN => if p.len() >= 2 { let id = u16::from_le_bytes([p[0], p[1]]); self.open_conv(&mut g, id); },
+            T_CONV_RENAME => if p.len() >= 3 && p.len() >= 3 + p[2] as usize {
+                let id = u16::from_le_bytes([p[0], p[1]]);
+                self.rename_conv(&mut g, id, &String::from_utf8_lossy(&p[3..3 + p[2] as usize]));
+            },
+            T_CONV_DELETE => if p.len() >= 2 { let id = u16::from_le_bytes([p[0], p[1]]); self.delete_conv(&mut g, id); },
             _ => return false,
         }
         true
@@ -315,7 +321,7 @@ impl ChatEngine {
         }
         let turn_id = g.next_turn; g.next_turn += 1;
         let ub = g.next_block; g.next_block += 1;
-        if g.conv_title.is_empty() { g.conv_title = convs::title_of(&wrap::display_text(&text, &secrets::known_values(self.secrets.as_ref()))); g.conv_created = convs::now_unix(); }
+        if g.conv_title.is_empty() && !g.conv_title_user { g.conv_title = convs::title_of(&wrap::display_text(&text, &secrets::known_values(self.secrets.as_ref()))); g.conv_created = convs::now_unix(); }
         g.conv_model = Some((model.name.clone(), model.endpoint.clone()));
         g.out.push((T_CHAT_ACCEPT, crate::protocol::msg::chat_accept(c.msg_id, 0, turn_id, ub)));
         // user block replaces the ROM's local echo
@@ -386,6 +392,42 @@ impl ChatEngine {
         send_hist(g, h);
     }
 
+    /// CONV_RENAME: user title (≤ 24 chars). Sets the user-title flag so auto-titling never
+    /// replaces it. Empty (after cleaning) is ignored.
+    fn rename_conv(&self, g: &mut Inner, id: u16, text: &str) {
+        let t = convs::clean_user_title(text);
+        if t.is_empty() { return; }
+        if id == g.conv {
+            g.conv_title = t; g.conv_title_user = true;
+            persist(g);
+        } else if !g.convs.rename(id, &t) { g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::ChatNotFound)))); return; }
+        self.audit.log("conv_rename", serde_json::json!({"conv": id}));
+        g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::ChatRenamed))));
+    }
+
+    /// CONV_DELETE: remove the file and its history. Deleting the open conversation switches to
+    /// the most recent remaining one (CONV_RESET{open} + history), or to a new empty one
+    /// (CONV_RESET{new}) when none remain. The ROM asks for the list again afterwards.
+    fn delete_conv(&self, g: &mut Inner, id: u16) {
+        if id == g.conv {
+            if g.turn.is_some() { g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::StopFirst)))); return; }
+            deny_all_approvals(g, &self.audit, 3, "conversation delete");
+            g.convs.remove(id);
+            // forget the in-memory copy first: the switch below must not save it back
+            g.history.clear(); g.blocks.clear(); g.card_blocks.clear(); g.views.clear();
+            g.conv_title.clear(); g.conv_title_user = false;
+            match g.convs.most_recent().map(|c| c.id) {
+                Some(next) => { g.conv = 0; self.open_conv(g, next); }
+                None => self.agent_control(g, am::agent_op::NEW_CHAT, 0),
+            }
+        } else {
+            if g.convs.get(id).is_none() { g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::ChatNotFound)))); return; }
+            g.convs.remove(id);
+        }
+        self.audit.log("conv_delete", serde_json::json!({"conv": id}));
+        g.out.push((T_TOAST, am::toast(0, &l10n(g.ui_lang, Msg::ChatDeleted))));
+    }
+
     /// Desktop: OS/webview locale → CAPS_ACK ui_lang_hint.
     pub fn set_ui_lang_hint(&self, lang: &str) { self.inner.lock().unwrap().ui_lang_hint = lang_code(lang); }
     pub fn ime_clear_learning(&self) { self.inner.lock().unwrap().ime.clear_learning(); }
@@ -408,7 +450,7 @@ impl ChatEngine {
                 g.history.clear(); g.blocks.clear(); g.card_blocks.clear(); g.views.clear();
                 g.agent.lock().unwrap().reset();
                 let m = g.mode; g.agent.lock().unwrap().mode = m;
-                g.conv_title.clear(); g.conv_created = 0; g.next_block = 1; g.next_turn = 1;
+                g.conv_title.clear(); g.conv_title_user = false; g.conv_created = 0; g.next_block = 1; g.next_turn = 1;
                 g.conv = g.convs.next_id().max(g.conv.wrapping_add(1)).max(1);
                 g.stats.conv = g.conv; g.stats.new_chats += 1;
                 g.out.push((T_CONV_RESET, am::conv_reset(g.conv, 1)));
@@ -536,7 +578,7 @@ pub fn locale_hint() -> u8 {
 pub fn lang_code(v: &str) -> u8 { let v = v.to_ascii_lowercase(); if v.starts_with("ko") { 0 } else if v.starts_with("ja") { 2 } else { 1 } }
 
 fn current_conv(g: &Inner) -> Conv {
-    Conv { id: g.conv, title: g.conv_title.clone(), created: g.conv_created, updated: convs::now_unix(), agent: g.mode != Mode::Chat,
+    Conv { id: g.conv, title: g.conv_title.clone(), title_user: g.conv_title_user, created: g.conv_created, updated: convs::now_unix(), agent: g.mode != Mode::Chat,
         model: g.conv_model.clone(), history: g.history.clone(), blocks: g.blocks.clone(), next_block: g.next_block, next_turn: g.next_turn }
 }
 fn persist(g: &mut Inner) {
@@ -550,7 +592,7 @@ fn load_conv(g: &mut Inner, c: Conv) {
     g.history = c.history; g.blocks = c.blocks;
     g.next_block = c.next_block.max(g.blocks.iter().map(|b| b.block_id).max().unwrap_or(0).wrapping_add(1)).max(1);
     g.next_turn = c.next_turn.max(1);
-    g.conv_title = c.title; g.conv_created = c.created; g.conv_model = c.model;
+    g.conv_title = c.title; g.conv_title_user = c.title_user; g.conv_created = c.created; g.conv_model = c.model;
     g.card_blocks.clear(); g.views.clear(); g.accepted.clear();
 }
 
@@ -567,7 +609,7 @@ fn send_conv_list(g: &mut Inner, off: u8, n: u8) {
         let flags = (c.agent as u8) | if c.id == g.conv { 2 } else { 0 };
         let model = c.model.as_ref().map(|m| m.0.clone()).unwrap_or_default();
         let title = if c.title.is_empty() { String::new() } else { c.title.clone() };
-        g.out.push((T_CONV_ITEM, am::W::default().u8(i as u8).u8(total).u16(c.id).u32(c.updated as u32).u8(flags).str8(am::trunc(&title, 60)).str8(am::trunc(&model, 40)).done()));
+        g.out.push((T_CONV_ITEM, am::W::default().u8(i as u8).u8(total).u16(c.id).u32(c.updated as u32).u8(flags).str8(am::trunc(&title, 96)).str8(am::trunc(&model, 40)).done()));
     }
     if (off as usize) >= rows.len() { g.out.push((T_CONV_ITEM, am::W::default().u8(off).u8(total).u16(0).u32(0).u8(0).str8("").str8("").done())); }
 }

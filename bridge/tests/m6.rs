@@ -257,3 +257,102 @@ fn conv_open_during_turn_is_refused_localized() {
     let t = o.iter().find(|p| p.0 == T_TOAST).expect("toast");
     assert!(String::from_utf8_lossy(&t.1).contains("대화를 찾을 수 없습니다"));
 }
+
+fn rename(e: &ChatEngine, id: u16, t: &str) -> Vec<(u8, Vec<u8>)> {
+    let mut b = id.to_le_bytes().to_vec(); b.push(t.len() as u8); b.extend_from_slice(t.as_bytes());
+    e.on_packet(T_CONV_RENAME, &b); e.poll()
+}
+fn list(e: &ChatEngine) -> Vec<(u8, u8, u16, u8, String, String)> { e.on_packet(T_CONV_LIST_REQ, &[0, 16]); items(&e.poll()).into_iter().filter(|i| i.2 != 0).collect() }
+fn json_files(dir: &PathBuf) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir.join("conversations")).map(|r| r.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".json")).collect()).unwrap_or_default();
+    v.sort(); v
+}
+
+#[test]
+fn conv_rename_persists_and_auto_title_never_overwrites() {
+    let (e, dir) = engine_in("convrename");
+    let mut all = vec![];
+    select(&e, &mut all, 1);
+    chat(&e, &mut all, 1, "first conversation text");
+    let c1 = e.current_conv_id();
+    e.on_packet(T_AGENT_CONTROL, &[0, 0, 0, 0, 0]); all.extend(e.poll());
+    let c2 = e.current_conv_id();
+    // rename the still-empty current conversation, then send its first message
+    let o = rename(&e, c2, "  My\tplan  ");
+    assert!(o.iter().any(|p| p.0 == T_TOAST && String::from_utf8_lossy(&p.1).contains("Chat renamed")));
+    chat(&e, &mut all, 2, "this would be the auto title");
+    // rename a stored, non-current conversation; 24-char limit
+    rename(&e, c1, "가나다라마바사아자차카타파하가나다라마바사아자차카타파하");
+    let l = list(&e);
+    assert_eq!(l.len(), 2, "{l:?}");
+    assert_eq!((l[0].2, l[0].4.as_str()), (c2, "My plan"));
+    assert_eq!((l[1].2, l[1].4.as_str()), (c1, "가나다라마바사아자차카타파하가나다라마바사아자차"));
+    // a later turn in c2 still keeps the user title
+    chat(&e, &mut all, 3, "another message");
+    assert_eq!(list(&e)[0].4, "My plan");
+    // empty rename is ignored; unknown id → not found
+    assert!(rename(&e, c2, "   ").is_empty());
+    assert!(rename(&e, 999, "x").iter().any(|p| p.0 == T_TOAST && String::from_utf8_lossy(&p.1).contains("Chat not found")));
+    // persisted with the user flag
+    let raw = std::fs::read_to_string(dir.join("conversations").join(format!("c{c1}.json"))).unwrap();
+    assert!(raw.contains("\"title_user\":true"));
+    drop(e);
+    let e2 = ChatEngine::with_models_in(Arc::new(MemoryStore::default()), vec![], dir.join("config.json"));
+    let t: Vec<(u16, String)> = e2.conversations().into_iter().map(|c| (c.0, c.1)).collect();
+    assert!(t.contains(&(c2, "My plan".to_string())) && t.iter().any(|x| x.0 == c1 && x.1.starts_with("가나다")), "{t:?}");
+}
+
+#[test]
+fn conv_delete_non_current_current_and_last() {
+    let (e, dir) = engine_in("convdelete");
+    let mut all = vec![];
+    select(&e, &mut all, 1);
+    chat(&e, &mut all, 1, "one");
+    let c1 = e.current_conv_id();
+    e.on_packet(T_AGENT_CONTROL, &[0, 0, 0, 0, 0]); all.extend(e.poll());
+    chat(&e, &mut all, 2, "two");
+    let c2 = e.current_conv_id();
+    std::thread::sleep(Duration::from_millis(1100));   // distinct `updated` seconds: c2 older than c3
+    e.on_packet(T_AGENT_CONTROL, &[0, 0, 0, 0, 0]); all.extend(e.poll());
+    chat(&e, &mut all, 3, "three");
+    let c3 = e.current_conv_id();
+    e.on_packet(T_AGENT_CONTROL, &[0, 0, 0, 0, 0]); all.extend(e.poll());   // persists c3
+    e.on_packet(T_CONV_OPEN, &c3.to_le_bytes()); let _ = e.poll();
+    assert_eq!(json_files(&dir).len(), 3);
+    // 1. non-current: file gone, current untouched, no CONV_RESET
+    e.on_packet(T_CONV_DELETE, &c1.to_le_bytes());
+    let o = e.poll();
+    assert!(!o.iter().any(|p| p.0 == T_CONV_RESET));
+    assert!(o.iter().any(|p| p.0 == T_TOAST && String::from_utf8_lossy(&p.1).contains("Chat deleted")));
+    assert_eq!(e.current_conv_id(), c3);
+    assert_eq!(json_files(&dir), vec![format!("c{c2}.json"), format!("c{c3}.json")]);
+    assert_eq!(list(&e).iter().map(|i| i.2).collect::<Vec<_>>(), vec![c3, c2]);
+    // 2. current: switches to the most recent remaining one (c2) with its history
+    e.on_packet(T_CONV_DELETE, &c3.to_le_bytes());
+    let o = e.poll();
+    let r = o.iter().find(|p| p.0 == T_CONV_RESET).expect("CONV_RESET");
+    assert_eq!(r.1, vec![c2 as u8, (c2 >> 8) as u8, 0]);
+    assert!(o.iter().any(|p| p.0 == T_LINE_PUT && String::from_utf8_lossy(&p.1).contains("two")));
+    assert_eq!(e.current_conv_id(), c2);
+    assert!(!e.history().iter().any(|m| m.joined_text().contains("three")));
+    assert_eq!(json_files(&dir), vec![format!("c{c2}.json")]);
+    assert_eq!(list(&e).iter().map(|i| i.2).collect::<Vec<_>>(), vec![c2]);
+    // 3. the last one: a new empty conversation
+    e.on_packet(T_CONV_DELETE, &c2.to_le_bytes());
+    let o = e.poll();
+    let r = o.iter().find(|p| p.0 == T_CONV_RESET).expect("CONV_RESET");
+    assert_eq!(r.1[2], 1, "reason new");
+    let c4 = e.current_conv_id();
+    assert_ne!(c4, c2);
+    assert!(e.history().is_empty());
+    assert!(json_files(&dir).is_empty());
+    let l = list(&e);
+    assert_eq!((l.len(), l[0].2, l[0].4.as_str()), (1, c4, ""));
+    // unknown id
+    e.on_packet(T_CONV_DELETE, &999u16.to_le_bytes());
+    assert!(e.poll().iter().any(|p| p.0 == T_TOAST && String::from_utf8_lossy(&p.1).contains("Chat not found")));
+    // a fresh engine sees nothing left
+    drop(e);
+    let e2 = ChatEngine::with_models_in(Arc::new(MemoryStore::default()), vec![], dir.join("config.json"));
+    assert!(e2.conversations().is_empty());
+}

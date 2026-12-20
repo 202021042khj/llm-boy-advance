@@ -1105,6 +1105,14 @@ Changes rows 10 → 12. History re-wraps.
 | `Settings` | 항상 | §4.13 |
 | `About` | 항상 | Settings-lite About |
 
+#### 4.14.1 대화 목록 (Chats)
+
+- 메뉴의 `Chats`(대화 목록)는 창 (6,18,228,124)에 `+ 새 대화`와 `CONV_ITEM` 행(제목, 마지막 모델, 현재 대화 = 호박색 바 + `현재` 칩)을 14px 행 × 7로 보여 준다. `↑↓` 이동, `A` 열기(`CONV_OPEN`), `B` 메뉴로. 하단 바: `A 열기  START 관리  ↑↓ 이동  B 뒤로`.
+- 항목에서 `START` 또는 `R`: 작은 동작 메뉴 `열기 / 이름 바꾸기 / 삭제`(삭제는 빨강). `↑↓` 이동, `A` 선택, `B`/`START`/`R` 목록으로. `+ 새 대화` 행에서는 buzz. 진행 중인 턴이 있으면 현재 대화의 이름 바꾸기·삭제는 `Stop the agent first`.
+- 이름 바꾸기: OSK가 현재 제목으로 채워진 채 열린다(EN/한/かな/123, 한자 변환 포함). 최대 24 코드포인트, 카운터는 `n/24`. `↵` 키나 `START`로 확정 → `CONV_RENAME`, `B`는 취소(지우기는 OSK의 `⌫` 키). 비어 있으면 buzz. 채팅 입력 초안은 그동안 따로 보관했다가 되돌린다. 승인 요청이 오면 이름 바꾸기는 취소된다.
+- 삭제: 확인 시트 `대화 삭제?`(제목 + `이 대화를 삭제할까요? 기록도 지워집니다.`). HIGH 승인과 같은 방식으로 시트에서 새로 누른 `A`를 30f 누르고 있어야 한다(버튼 아래 빨간 진행 막대). 일찍 떼면 buzz, `B`는 취소. 확정되면 `CONV_DELETE`를 보내고 목록을 다시 요청한다.
+- 효과음: 메뉴 열기 `menu`, 이동 `cursor`, 확정 `select`, 취소 `back`, 거절 `buzz`.
+
 
 ## 5. 팔레트/폰트/다국어
 
@@ -1996,6 +2004,7 @@ GBA 기본 빌드는 `0x00007FFF`(Galmuri 전 컷이 11,172 한글·가나·JIS 
 | 0x2C | CONV_OPEN | R→H | P2 | 대화 열기 |
 | 0x2D | CONV_NEW | R→H | P2 | 새 대화 |
 | 0x2E | CONV_RESET | H→R | P2 | 화면 로그 비우기(재전송 직전) |
+| 0x2F | CONV_RENAME | R→H | P2 | 대화 이름 바꾸기(사용자 제목) |
 | 0x30 | FOCUS | R→H | P2 | 입력 포커스와 화면 |
 | 0x31 | INPUT_COMMIT | H→R | P2 | 확정 텍스트(PC/OS IME) |
 | 0x32 | INPUT_COMPOSE | H→R | P2 | 조합 중 텍스트(preedit) |
@@ -2003,6 +2012,7 @@ GBA 기본 빌드는 `0x00007FFF`(Galmuri 전 컷이 11,172 한글·가나·JIS 
 | 0x34 | KANJI_QUERY | R→H | P2 | 가나 읽기 → 한자 후보 요청 |
 | 0x35 | KANJI_CANDS | H→R | P2 | 후보 목록 |
 | 0x36 | KANJI_PICK | R→H | P3 | 선택 결과(학습) |
+| 0x38 | CONV_DELETE | R→H | P2 | 대화 삭제(파일과 기록) |
 | 0x40 | STATUS | H→R | P2 | 턴/에이전트 상태 칩 |
 | 0x41 | HEARTBEAT | H→R | P2 | 턴 진행 중 1초 생존 신호 |
 | 0x42 | CARD_UPSERT | H→R | P3 | 도구 카드 생성/갱신 |
@@ -2193,6 +2203,8 @@ ROM 처리: `byte_off == 현재 길이` → 이어 붙임. `<` → 겹치는 앞
 **0x2C CONV_OPEN**: `u16 conv_id`. 응답 `CONV_RESET` → 최근 블록 → `HIST_DONE`.
 **0x2D CONV_NEW**: `u8 mode`. 응답 `CONV_RESET{new conv_id}`.
 **0x2E CONV_RESET**: `u16 conv_id, u8 reason(0 open, 1 new, 2 rewrap_caps, 3 clear)`. ROM은 로그 표시를 비운다. 입력 초안은 SRAM에 남는다.
+**0x2F CONV_RENAME**: `u16 conv_id, str8 title`. 제목은 최대 24 코드포인트(G9 목록 한 줄 폭). 호스트는 제어 문자를 지우고 공백을 합친 뒤 24자로 자르며, 비면 무시한다. 대화에 `title_user` 표시를 저장해 첫 메시지 자동 제목이 덮어쓰지 않는다. 목록 순서와 `updated`는 바꾸지 않는다. 응답 `TOAST`(성공 / 없는 대화). ROM은 목록의 제목을 바로 바꿔 보여 준다.
+**0x38 CONV_DELETE**: `u16 conv_id`. 호스트는 대화 파일과 기록을 지운다. 열린 대화를 지우면 남은 대화 중 가장 최근 것으로 바꾼다(`CONV_RESET{open}` → 최근 블록 → `HIST_DONE`). 남은 대화가 없으면 빈 새 대화를 만든다(`CONV_RESET{new}`). 열린 대화에서 턴이 진행 중이면 거절한다(`TOAST` Stop the agent first). 응답 `TOAST`. ROM은 보낸 뒤 `CONV_LIST_REQ`로 목록을 다시 받는다. (0x2F, 0x38은 §8 표의 빈 번호다. 0x37은 M6 KANJI_CANCEL이 쓴다.)
 
 #### 8.8.5 에이전트 상태, 카드, 플랜, 제어
 

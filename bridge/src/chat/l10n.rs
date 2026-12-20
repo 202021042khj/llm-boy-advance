@@ -1,7 +1,7 @@
 //! Bridge-made system lines in the ROM UI language (spec §5.11: "Rust가 만드는 시스템 줄은
 //! Rust가 같은 언어로 지역화한다"). ui_lang: 0 ko, 1 en, 2 ja.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Msg { StopFirst, NoModel, ChatNotFound, ModelRestored, ModelMissing, NoResponse, Stalled, KeyRejected, AddKey, RateLimited, CannotReach, ProviderError, TextTools, NoToolCall }
+pub enum Msg { StopFirst, NoModel, ChatNotFound, ModelRestored, ModelMissing, NoResponse, Stalled, KeyRejected, AddKey, RateLimited, CannotReach, ProviderError, TextTools, NoToolCall, ChatDeleted, ChatRenamed }
 
 pub fn l10n(lang: u8, m: Msg) -> String {
     let (ko, en, ja) = match m {
@@ -18,6 +18,8 @@ pub fn l10n(lang: u8, m: Msg) -> String {
         Msg::CannotReach => ("모델에 연결할 수 없습니다", "Cannot reach model", "モデルに接続できません"),
         Msg::ProviderError => ("제공자 오류", "Provider error", "プロバイダエラー"),
         Msg::TextTools => ("도구 미지원 모델: 텍스트 도구 사용", "Model has no tool support: using text tools", "ツール非対応モデル：テキストツールを使用"),
+        Msg::ChatDeleted => ("대화를 삭제했습니다", "Chat deleted", "チャットを削除しました"),
+        Msg::ChatRenamed => ("대화 이름을 바꿨습니다", "Chat renamed", "チャット名を変更しました"),
         Msg::NoToolCall => ("모델이 도구를 호출하지 않음: 텍스트 도구로 전환", "Model did not call tools: switching to text tools", "ツール呼び出しなし：テキストツールに切替"),
     };
     match lang { 0 => ko, 2 => ja, _ => en }.to_string()

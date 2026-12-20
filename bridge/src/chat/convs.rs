@@ -10,6 +10,8 @@ use std::path::PathBuf;
 
 pub const MAX_CONVS: usize = 200;
 pub const TITLE_MAX: usize = 48;
+/// User-set title limit (CONV_RENAME): 24 code points, the width of one list row in G9.
+pub const TITLE_USER_MAX: usize = 24;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SavedBlock { pub block_id: u16, pub turn_id: u16, pub kind: u8, pub lines: Vec<(u8, String)> }
@@ -18,6 +20,8 @@ pub struct SavedBlock { pub block_id: u16, pub turn_id: u16, pub kind: u8, pub l
 pub struct Conv {
     pub id: u16,
     #[serde(default)] pub title: String,
+    /// The title was set by the user (CONV_RENAME): auto-titling never overwrites it.
+    #[serde(default)] pub title_user: bool,
     #[serde(default)] pub created: u64,
     #[serde(default)] pub updated: u64,
     #[serde(default)] pub agent: bool,
@@ -36,6 +40,12 @@ pub fn title_of(text: &str) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
     let t = crate::protocol::appmsg::trunc(&line, TITLE_MAX);
     if t.len() < line.len() { format!("{}…", crate::protocol::appmsg::trunc(t, TITLE_MAX - 3)) } else { t.to_string() }
+}
+
+/// CONV_RENAME text: control characters dropped, whitespace collapsed, ≤ TITLE_USER_MAX chars.
+pub fn clean_user_title(text: &str) -> String {
+    let t: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(TITLE_USER_MAX).collect()
 }
 
 pub struct ConvStore { dir: Option<PathBuf>, pub list: Vec<Conv> }
@@ -69,20 +79,35 @@ impl ConvStore {
     pub fn next_id(&self) -> u16 { self.list.iter().map(|c| c.id).max().unwrap_or(0).wrapping_add(1).max(1) }
     pub fn get(&self, id: u16) -> Option<&Conv> { self.list.iter().find(|c| c.id == id) }
     fn path(&self, id: u16) -> Option<PathBuf> { self.dir.as_ref().map(|d| d.join(format!("c{id}.json"))) }
-    /// Insert or replace, newest first; persist. Empty conversations are kept in memory only.
-    pub fn save(&mut self, c: Conv) {
-        if c.history.is_empty() && c.blocks.is_empty() { return; }
+    fn write(&self, c: &Conv) {
         if let (Some(p), Some(d)) = (self.path(c.id), self.dir.as_ref()) {
             let _ = std::fs::create_dir_all(d);
             let tmp = p.with_extension("json.tmp");
-            if let Ok(b) = serde_json::to_vec(&c) { if std::fs::write(&tmp, b).is_ok() { let _ = std::fs::rename(&tmp, &p); } }
+            if let Ok(b) = serde_json::to_vec(c) { if std::fs::write(&tmp, b).is_ok() { let _ = std::fs::rename(&tmp, &p); } }
         }
+    }
+    /// Insert or replace, newest first; persist. Empty conversations are kept in memory only.
+    pub fn save(&mut self, c: Conv) {
+        if c.history.is_empty() && c.blocks.is_empty() { return; }
+        self.write(&c);
         self.list.retain(|x| x.id != c.id);
         self.list.insert(0, c);
         while self.list.len() > MAX_CONVS {
             if let Some(old) = self.list.pop() { if let Some(p) = self.path(old.id) { let _ = std::fs::remove_file(p); } }
         }
     }
+    /// User rename of a stored conversation: keeps its place and `updated` (the list order
+    /// follows activity, not renames). false = no such conversation.
+    pub fn rename(&mut self, id: u16, title: &str) -> bool {
+        let Some(i) = self.list.iter().position(|c| c.id == id) else { return false };
+        self.list[i].title = title.to_string();
+        self.list[i].title_user = true;
+        let c = self.list[i].clone();
+        self.write(&c);
+        true
+    }
+    /// Most recently updated conversation (the one to switch to after deleting the open one).
+    pub fn most_recent(&self) -> Option<&Conv> { self.list.iter().max_by_key(|c| (c.updated, c.id)) }
     pub fn remove(&mut self, id: u16) {
         self.list.retain(|x| x.id != id);
         if let Some(p) = self.path(id) { let _ = std::fs::remove_file(p); }
