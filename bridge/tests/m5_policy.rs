@@ -275,6 +275,9 @@ fn pwsh_ast_helper() {
 #[cfg(windows)]
 #[test]
 fn run_env_strip_cwd_and_kill() {
+    // Needs an interactive desktop session to start hidden grandchild pwsh windows; the hosted
+    // GitHub Windows runner cannot, so this runs locally only (docs/m7/windows-checklist.md W2).
+    if std::env::var_os("CI").is_some() { eprintln!("skipped on CI: needs a desktop session"); return; }
     let rt = rt();
     let ws = tmpdir("run");
     std::fs::create_dir_all(ws.join("sub")).unwrap();

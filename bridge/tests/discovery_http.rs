@@ -154,6 +154,8 @@ async fn cloud_without_key_is_nokey() {
 /// Real OS keychain round trip under a test service name (cleans up after itself).
 #[test]
 fn keyring_round_trip_masked() {
+    // Headless Linux CI has no Secret Service (D-Bus keyring) to store into.
+    if cfg!(target_os = "linux") && std::env::var_os("CI").is_some() { eprintln!("skipped on CI: no Secret Service"); return; }
     use lba_bridge::security::secrets::KeyringStore;
     let k = KeyringStore::with_service("llm-boy-advance-test");
     let st = k.set("provider:openai", SecretString::from(FAKE_KEY)).expect("keychain set");
