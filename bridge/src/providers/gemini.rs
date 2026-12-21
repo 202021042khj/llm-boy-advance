@@ -40,9 +40,11 @@ impl Decoder for GeminiDecoder {
     fn on_end(&mut self) -> Vec<StreamEvent> { vec![StreamEvent::Done(self.stop.take().unwrap_or(StopReason::EndTurn))] }
 }
 
+/// Every current Gemini model thinks, aliases included (gemini-flash-latest, gemini-pro-latest
+/// point at thinking models). Only the older generations and Gemma reject thinkingConfig.
 fn thinks(model: &str) -> bool {
     let m = model.trim_start_matches("models/");
-    m.starts_with("gemini-2.5") || m.starts_with("gemini-3")
+    !(m.starts_with("gemini-1") || m.starts_with("gemini-2.0") || m.starts_with("gemma"))
 }
 
 pub fn build_body(req: &ChatRequest) -> Value {
@@ -70,6 +72,10 @@ mod tests {
         assert_eq!(build_body(&r)["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
         r.model = "gemini-3-pro-preview".into();
         assert_eq!(build_body(&r)["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        r.model = "gemini-flash-latest".into();
+        assert_eq!(build_body(&r)["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        r.model = "gemma-3-27b-it".into();
+        assert!(build_body(&r)["generationConfig"].get("thinkingConfig").is_none());
         r.model = "gemini-2.0-flash".into();
         assert!(build_body(&r)["generationConfig"].get("thinkingConfig").is_none());
     }
