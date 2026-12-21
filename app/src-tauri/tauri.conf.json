@@ -61,7 +61,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM3RTU3OUYzNzBBQkVDQjgKUldTNDdLdHc4M25seHp5ZmI3RWRTZ056V1NWU3Zwd2JsZjVxd0UxY1YvZTIvQWd6ckRVcUpUMk4K",
       "endpoints": [
         "https://github.com/202021042khj/llm-boy-advance/releases/latest/download/latest.json"
       ],
