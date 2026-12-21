@@ -1,0 +1,71 @@
+# PR과 dev 푸시마다 브리지 테스트(롬 C 코드 포함)와 프런트엔드 타입 검사를 돌린다.
+# 골든(mGBA)·T7(앱) 테스트는 화면/에뮬레이터가 필요해서 여기서는 돌리지 않는다.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bridge:
+    name: bridge (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+      # romtext/romsim이 컴파일하는 rom/gen/*.c (폰트·문자열·음악 표)를 만든다.
+      - name: Generate ROM tables
+        run: for t in fontconv palgen strgen musgen; do node tools/$t; done
+      - name: Tests
+        working-directory: bridge
+        run: cargo test --release --features romsim,romtext
+
+  # Windows: C 컴파일러 없이 도는 테스트만(romsim/romtext 제외).
+  bridge-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+      - name: Tests
+        working-directory: bridge
+        run: cargo test --release
+
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - name: Install
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      - name: Type check
+        working-directory: app
+        run: pnpm exec tsc --noEmit

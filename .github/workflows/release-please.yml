@@ -1,0 +1,148 @@
+# dev 에 쌓인 커밋(Conventional Commits: feat:, fix: ...)을 모아 '릴리스 PR'을 열어 둔다.
+# 그 PR에는 다음 버전 번호, app/bridge 버전 올림, CHANGELOG.md(릴리스 노트)가 들어 있다.
+# 릴리스 PR을 승인해 합치면 v<버전> 태그와 GitHub Release가 만들어지고,
+# 아래 잡들이 macOS(.dmg, ad-hoc 서명)와 Windows(NSIS .exe, 서명 없음) 설치 파일을 빌드해 그 Release에 올린다.
+name: release-please
+
+on:
+  push:
+    branches: [dev]
+  # 이미 만든 태그의 설치 파일을 다시 만들 때(예: 빌드 실패 후)
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)build, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: rp
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: dev
+
+  # 플랫폼과 상관없는 자산을 한 번만 만든다: GBA 롬, mGBA WASM 코어, 일본어 사전.
+  # (macOS 러너에는 Docker가 없어서 리눅스에서 만든다.)
+  assets:
+    needs: release-please
+    if: always() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bridge
+
+      - name: GBA ROM (fontconv/palgen/strgen/musgen + devkitARM in Docker)
+        run: ./scripts/build-rom.sh
+
+      - name: mGBA WASM core (emscripten/emsdk Docker image)
+        run: ./scripts/build-wasm.sh
+
+      # Mozc dictionary_oss, 커밋 고정(docs/m6/test-report.md). 원본은 저장소에 넣지 않는다.
+      - name: Japanese dictionary (ja_dict.bin)
+        run: |
+          set -euo pipefail
+          rev=ab464869f9730206a0d79a38490f25a7bc4d727f
+          base=https://raw.githubusercontent.com/google/mozc/$rev
+          mkdir -p tools/mozc-dict
+          for f in dictionary0{0..9}.txt connection_single_column.txt id.def README.txt evaluation.tsv; do
+            curl -fsSL "$base/src/data/dictionary_oss/$f" -o "tools/mozc-dict/$f"
+          done
+          curl -fsSL "$base/LICENSE" -o tools/mozc-dict/LICENSE
+          cd bridge && cargo run --release --example build_ja_dict
+
+      - name: ROM header check (no logo bytes)
+        run: node scripts/lib/rom-header-check.mjs rom/llm-boy-advance.gba
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          if-no-files-found: error
+          path: |
+            rom/llm-boy-advance.gba
+            app/public/mgba/
+            bridge/assets/ja_dict.bin
+
+  bundle:
+    needs: [release-please, assets]
+    if: always() && needs.assets.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest      # Apple Silicon
+            name: macos
+            # ad-hoc 서명("-"): 개발자 인증서 없이 서명만 붙인다. 공증(notarization)은 없음.
+            args: --bundles app,dmg --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+          - os: windows-latest
+            name: windows
+            # 코드 서명 없음(SmartScreen 경고가 뜬다).
+            args: --bundles nsis
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install frontend deps
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      - name: Build installer
+        working-directory: app
+        shell: bash
+        run: pnpm tauri build ${{ matrix.args }}
+
+      - name: Upload to the GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          b=app/src-tauri/target/release/bundle
+          if [ "${{ matrix.name }}" = macos ]; then
+            files=$(ls $b/dmg/*.dmg)
+          else
+            files=$(ls $b/nsis/*-setup.exe)
+          fi
+          echo "$files"
+          gh release upload "$TAG" $files --clobber
