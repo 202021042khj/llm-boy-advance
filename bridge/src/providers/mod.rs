@@ -82,6 +82,7 @@ impl HttpProvider {
         let path = match self.style { ApiStyle::Ollama => "api/tags", ApiStyle::Gemini => "v1beta/models", _ => "v1/models" };
         let rb = self.authed(self.client.get(self.join(path)).timeout(self.timeouts.first_token))?;
         let v: Value = http::send_with_retry(rb).await?.json().await.map_err(|e| ProviderError::Stream(e.to_string()))?;
+        if self.id == "openai" { return Ok(openai_cloud_models(&v)); }
         Ok(parse_models(self.style, &v))
     }
 
@@ -125,6 +126,24 @@ pub fn guard_stream(inner: BoxStream<'static, Result<StreamEvent>>, cancel: Canc
 pub fn gemini_chat_model(id: &str) -> bool {
     const NOT_CHAT: &[&str] = &["tts", "image", "lyria", "nano-banana", "transcribe", "robotics", "computer-use", "embedding", "aqa", "veo", "imagen"];
     !NOT_CHAT.iter().any(|k| id.contains(k))
+}
+
+/// api.openai.com lists every model of the account (100+): images, speech, embeddings,
+/// moderation, realtime and legacy completion models next to the chat ones. Keep the chat
+/// models, newest first (`created`), so the ROM list starts with the useful ones. Local
+/// OpenAI-compatible servers are not filtered: their names are whatever the user loaded.
+pub fn openai_chat_model(id: &str) -> bool {
+    const NOT_CHAT: &[&str] = &["image", "dall-e", "tts", "whisper", "transcribe", "embedding", "moderation",
+        "realtime", "audio", "search", "babbage", "davinci", "sora", "codex-mini", "computer-use", "instruct"];
+    !NOT_CHAT.iter().any(|k| id.contains(k))
+}
+
+pub fn openai_cloud_models(v: &Value) -> Vec<ModelInfo> {
+    let mut rows: Vec<(u64, String)> = v["data"].as_array().into_iter().flatten()
+        .filter_map(|m| Some((m["created"].as_u64().unwrap_or(0), m["id"].as_str()?.to_string())))
+        .filter(|(_, id)| !id.is_empty() && openai_chat_model(id)).collect();
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    rows.into_iter().map(|(_, id)| ModelInfo { id, ctx: None, size: None }).collect()
 }
 
 pub fn parse_models(style: ApiStyle, v: &Value) -> Vec<ModelInfo> {
@@ -173,5 +192,19 @@ mod gemini_list_tests {
         let v = serde_json::json!({"models": names.iter().map(|n| serde_json::json!({"name": format!("models/{n}"), "supportedGenerationMethods": ["generateContent"]})).collect::<Vec<_>>()});
         let ids: Vec<String> = parse_models(ApiStyle::Gemini, &v).into_iter().map(|m| m.id).collect();
         assert_eq!(ids, ["gemini-3.5-flash", "gemini-flash-latest", "gemma-4-31b-it", "gemini-3.1-pro-preview-customtools"]);
+    }
+}
+
+#[cfg(test)]
+mod openai_list_tests {
+    use super::*;
+    #[test]
+    fn openai_cloud_list_keeps_chat_models_newest_first() {
+        let rows = [("gpt-4o", 10), ("gpt-5.2", 30), ("dall-e-3", 40), ("gpt-image-1", 41), ("tts-1-hd", 5),
+            ("whisper-1", 6), ("text-embedding-3-large", 7), ("omni-moderation-latest", 8), ("gpt-4o-realtime-preview", 9),
+            ("gpt-4o-mini-transcribe", 11), ("gpt-4o-audio-preview", 12), ("davinci-002", 1), ("gpt-3.5-turbo-instruct", 2), ("o4-mini", 20)];
+        let v = serde_json::json!({"data": rows.iter().map(|(id, c)| serde_json::json!({"id": id, "created": c})).collect::<Vec<_>>()});
+        let ids: Vec<String> = openai_cloud_models(&v).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["gpt-5.2", "o4-mini", "gpt-4o"]);
     }
 }
