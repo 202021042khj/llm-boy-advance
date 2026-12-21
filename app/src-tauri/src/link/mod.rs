@@ -10,6 +10,7 @@
 
 mod loopback;
 mod protocol;
+pub mod usb;
 
 use std::sync::Mutex;
 
@@ -41,6 +42,8 @@ pub struct LinkState {
     inner: Mutex<(Box<dyn LinkBackend>, LinkCounters)>,
     /// M4 chat engine shared with the settings/IME commands (None for the loopback backend).
     pub engine: Option<std::sync::Arc<lba_bridge::chat::ChatEngine>>,
+    /// Real GBA over the USB link adapter. While set, the emulator gets no link words.
+    usb: Mutex<Option<usb::UsbLink>>,
 }
 
 /// Bridge settings file (no secrets): $LBA_CONFIG, else the per-user app config dir.
@@ -83,15 +86,35 @@ impl LinkState {
                 (Box::new(ProtocolBackend::new(Some(e.clone()))), Some(e))
             }
         };
-        Self { inner: Mutex::new((backend, LinkCounters::default())), engine }
+        let s = Self { inner: Mutex::new((backend, LinkCounters::default())), engine, usb: Mutex::new(None) };
+        if s.engine.is_some() { if let Some(p) = usb::saved_port() { s.usb_start(p); } }
+        s
     }
+
+    /// Switch the link to the USB adapter on port (and remember it).
+    pub fn usb_start(&self, port: String) {
+        let mut g = self.usb.lock().unwrap();
+        *g = None;                                     // stop the old thread first
+        usb::save_port(Some(&port));
+        *g = Some(usb::UsbLink::start(port, self.engine.clone()));
+    }
+
+    /// Back to the emulator.
+    pub fn usb_stop(&self) {
+        *self.usb.lock().unwrap() = None;
+        usb::save_port(None);
+    }
+
+    pub fn usb_status(&self) -> Option<usb::UsbStatus> { self.usb.lock().unwrap().as_ref().map(|u| u.status()) }
 
     #[cfg(test)]
     fn with(backend: Box<dyn LinkBackend>) -> Self {
-        Self { inner: Mutex::new((backend, LinkCounters::default())), engine: None }
+        Self { inner: Mutex::new((backend, LinkCounters::default())), engine: None, usb: Mutex::new(None) }
     }
 
     pub fn pump(&self, tx: &[u32], room: usize) -> Vec<u32> {
+        // A real GBA is on the link: the emulated one sees an empty port (NODEV).
+        if self.usb.lock().unwrap().is_some() { return Vec::new(); }
         let mut g = self.inner.lock().unwrap();
         let (backend, c) = &mut *g;
         let mut out = Vec::with_capacity(room.min(tx.len() + backend.pending()));

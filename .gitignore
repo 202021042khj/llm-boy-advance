@@ -45,3 +45,4 @@ tests/**/*.generated.lua
 # offline cargo (scripts/vendor-crates.ps1)
 /vendor/
 /.cargo/
+/firmware/pico-link/build/

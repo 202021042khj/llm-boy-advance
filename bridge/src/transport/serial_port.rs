@@ -18,6 +18,8 @@ use super::{LinkTransport, TransportKind};
 
 /// Host words the adapter firmware can hold (RP2040 SRAM ring), like the llm-sio RX lead depth.
 pub const ADAPTER_DEPTH: usize = 128;
+/// USB product string of the adapter firmware (firmware/pico-link/src/usb_descriptors.c).
+pub const ADAPTER_PRODUCT: &str = "LLM Boy Advance Link";
 
 pub struct StreamTransport<S: Read + Write + Send> {
     port: S,
@@ -75,12 +77,26 @@ pub type SerialPortTransport = StreamTransport<Box<dyn serialport::SerialPort>>;
 #[cfg(feature = "hw")]
 impl StreamTransport<Box<dyn serialport::SerialPort>> {
     pub fn open(path: &str) -> Result<Self, String> {
-        let port = serialport::new(path, 115_200).timeout(std::time::Duration::from_millis(1)).open().map_err(|e| e.to_string())?;
+        let mut port = serialport::new(path, 115_200).timeout(std::time::Duration::from_millis(1)).open().map_err(|e| e.to_string())?;
+        // The adapter only answers the GBA while a host holds the port open (DTR set); not every
+        // OS raises DTR on open.
+        let _ = port.write_data_terminal_ready(true);
         Ok(Self::new(port))
     }
     /// Serial ports the OS reports (Settings > Transport > Serial (COM)).
     pub fn list() -> Vec<String> {
-        serialport::available_ports().map(|v| v.into_iter().map(|p| p.port_name).collect()).unwrap_or_default()
+        Self::list_detailed().into_iter().map(|(p, _)| p).collect()
+    }
+    /// Serial ports, each with "this is an LLM Boy Advance link adapter" (USB product string
+    /// `ADAPTER_PRODUCT`; not every OS reports it, so a port can still be picked by hand).
+    pub fn list_detailed() -> Vec<(String, bool)> {
+        serialport::available_ports()
+            .map(|v| v.into_iter().map(|p| {
+                let ours = matches!(&p.port_type, serialport::SerialPortType::UsbPort(u)
+                    if u.product.as_deref().is_some_and(|s| s.contains(ADAPTER_PRODUCT)));
+                (p.port_name, ours)
+            }).collect())
+            .unwrap_or_default()
     }
 }
 

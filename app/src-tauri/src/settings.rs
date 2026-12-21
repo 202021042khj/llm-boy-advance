@@ -12,8 +12,10 @@ fn only(w: &WebviewWindow, label: &str) -> Result<(), String> {
     if w.label() == label { Ok(()) } else { Err(format!("not allowed from window {}", w.label())) }
 }
 
+// async: creating a window from a synchronous command (which runs on the main thread) deadlocks
+// on Windows (tauri/wry#583): the new window stays blank and the app stops responding.
 #[tauri::command]
-pub fn open_settings(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
+pub async fn open_settings(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
     only(&window, "main")?;
     if let Some(w) = app.get_webview_window("settings") { let _ = w.set_focus(); return Ok(()); }
     tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App("settings.html".into()))
@@ -204,4 +206,37 @@ pub fn list_rules(window: WebviewWindow, link: State<'_, LinkState>) -> Result<V
 pub fn revoke_rule(window: WebviewWindow, link: State<'_, LinkState>, id: u16) -> Result<bool, String> {
     only(&window, "settings")?;
     Ok(link.engine.as_ref().ok_or("no engine")?.revoke_rule(id))
+}
+
+// ---------------------------------------------------------------- real GBA (USB link adapter)
+
+/// Serial ports, our adapters first.
+#[tauri::command]
+pub fn usb_ports(window: WebviewWindow) -> Result<serde_json::Value, String> {
+    only(&window, "settings")?;
+    let mut v = crate::link::usb::ports();
+    v.sort_by_key(|(_, ours)| !*ours);
+    Ok(serde_json::json!(v.into_iter().map(|(name, adapter)| serde_json::json!({ "name": name, "adapter": adapter })).collect::<Vec<_>>()))
+}
+
+#[tauri::command]
+pub fn usb_connect(window: WebviewWindow, link: State<'_, LinkState>, port: String) -> Result<(), String> {
+    only(&window, "settings")?;
+    if link.engine.is_none() { return Err("no chat engine (loopback backend)".into()); }
+    if port.is_empty() || port.len() > 128 { return Err("bad port name".into()); }
+    link.usb_start(port);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn usb_disconnect(window: WebviewWindow, link: State<'_, LinkState>) -> Result<(), String> {
+    only(&window, "settings")?;
+    link.usb_stop();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn usb_status(window: WebviewWindow, link: State<'_, LinkState>) -> Result<serde_json::Value, String> {
+    only(&window, "settings")?;
+    serde_json::to_value(link.usb_status()).map_err(|e| e.to_string())
 }

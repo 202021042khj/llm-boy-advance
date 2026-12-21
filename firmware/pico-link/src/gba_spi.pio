@@ -1,0 +1,35 @@
+; LLM Boy Advance link adapter: GBA serial (Normal mode, 32-bit) slave on an RP2040.
+;
+; The GBA is the clock master (SC idles high, 256 kHz). Per bit it puts its data on SO and
+; drops SC, then raises SC; both sides sample on the rising edge. Bit 31 goes first.
+; Before it starts a word, the GBA reads SI: low means "slave ready" (spec §8.3.3).
+;
+; Pins:  in_base + 0 = GBA SO  (data from the GBA)
+;        in_base + 1 = GBA SC  (clock from the GBA)
+;        out/set base = GBA SI (data to the GBA; low between words = ready)
+;
+; One word per loop: the CPU always keeps the TX FIFO fed (host word or NULL) while a host
+; is connected, and leaves it empty otherwise. With nothing to send, SI stays high and the
+; GBA reads 0xFFFFFFFF (NODEV), exactly like an empty link port.
+
+.program gba_spi
+.wrap_target
+    pull block          ; next word for the GBA
+    set pins, 0         ; SI low: ready
+    set x, 30
+; Bit 31 is unrolled so that waiting here, between words, has its own address: the firmware's
+; stall watchdog treats any other wait that lasts too long as a word cut in half.
+public idle:
+    wait 0 pin 1
+    out pins, 1
+    wait 1 pin 1
+    in pins, 1
+bitloop:
+    wait 0 pin 1        ; SC falls: present our next bit
+    out pins, 1
+    wait 1 pin 1        ; SC rises: sample the GBA's bit
+    in pins, 1
+    jmp x-- bitloop
+    set pins, 1         ; SI high (busy) until the next word is loaded
+    push block          ; the GBA's word for the host
+.wrap
