@@ -12,8 +12,10 @@ fn only(w: &WebviewWindow, label: &str) -> Result<(), String> {
     if w.label() == label { Ok(()) } else { Err(format!("not allowed from window {}", w.label())) }
 }
 
+// async: creating a window from a synchronous command (which runs on the main thread) deadlocks
+// on Windows (tauri/wry#583): the new window stays blank and the app stops responding.
 #[tauri::command]
-pub fn open_settings(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
+pub async fn open_settings(app: tauri::AppHandle, window: WebviewWindow) -> Result<(), String> {
     only(&window, "main")?;
     if let Some(w) = app.get_webview_window("settings") { let _ = w.set_focus(); return Ok(()); }
     tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App("settings.html".into()))
