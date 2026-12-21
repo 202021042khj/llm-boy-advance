@@ -2,7 +2,7 @@
 # 그 PR에는 다음 버전 번호, app/bridge 버전 올림, CHANGELOG.md(릴리스 노트)가 들어 있다.
 # 릴리스 PR을 승인해 합치면 v<버전> 태그와 GitHub Release가 만들어지고,
 # 아래 잡들이 macOS(Apple Silicon/Intel .dmg, ad-hoc 서명), Windows(NSIS .exe, 서명 없음), Linux(AppImage/.deb)
-# 설치 파일과 자동 업데이트 파일을 빌드해 그 Release에 올리고, SHA256SUMS.txt와 latest.json을 만든다.
+# 설치 파일과 자동 업데이트 파일을 빌드해 그 Release에 올리고, GBA 롬, SHA256SUMS.txt, latest.json을 올린다.
 name: release-please
 
 on:
@@ -172,19 +172,27 @@ jobs:
 
   # 모든 설치 파일이 올라간 뒤: 체크섬(SHA256SUMS.txt)과 앱 자동 업데이트 목록(latest.json).
   finalize:
-    needs: [release-please, bundle]
+    needs: [release-please, assets, bundle]
     if: always() && needs.bundle.result == 'success'
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: SHA256SUMS.txt and latest.json
+      # 실기(플래시 카트)용 GBA 롬. 배포본은 헤더 로고 영역이 0(HEADER_LOGO=zero)이라 실기에서는
+      # 사용자가 gbafix 로 한 번 고쳐야 한다(docs/real-hardware.md).
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: assets
+      - name: SHA256SUMS.txt, latest.json and the GBA ROM
         run: |
           set -euo pipefail
           shopt -s nullglob
           mkdir rel && cd rel
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern 'LLM-Boy-Advance_*'
+          rom="LLM-Boy-Advance_${TAG#v}.gba"
+          cp ../assets/rom/llm-boy-advance.gba "$rom"
           rm -f ./*.sig.sig
           sha256sum $(ls | grep -v '\.sig$') > ../SHA256SUMS.txt
           cat ../SHA256SUMS.txt
@@ -201,7 +209,7 @@ jobs:
             fi
           done
           cd ..
-          files=(SHA256SUMS.txt)
+          files=(SHA256SUMS.txt "rel/$rom")
           if [ "$plat" != '{}' ]; then
             notes=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body)
             jq -n --arg v "$v" --arg n "$notes" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$plat" \
