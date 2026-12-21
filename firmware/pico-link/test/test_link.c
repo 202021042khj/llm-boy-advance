@@ -195,7 +195,7 @@ static void test_end_to_end(const Pio *prog)
     for (int i = 0; i < HOST; i++) { uint32_t w = 0x40000000u | (uint32_t)i; memcpy(usb + 4 * i, &w, 4); }
     size_t usb_off = 0;
     uint32_t host_got[GBA], gba_sent[GBA], gba_got[GBA];
-    int nh = 0, ng = 0, sent_host = 0;
+    int nh = 0, sent_host = 0;
     for (int k = 0; k < GBA; k++) {
         // host respects the 128-word credit: words in flight = sent - GBA words seen
         while (usb_off < sizeof usb && (int)(usb_off / 4) - nh < (int)LC_DEPTH) {
