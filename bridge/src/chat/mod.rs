@@ -204,7 +204,7 @@ impl ChatEngine {
         let mut g = self.inner.lock().unwrap();
         match ty {
             T_MODEL_LIST_REQ => if let Some(r) = am::ModelListReq::decode(p) {
-                g.pending_list = Some((r.offset, r.count.clamp(1, 40)));   // ROM models.c MAX_ITEMS
+                g.pending_list = Some((r.offset, r.count.clamp(1, 80)));   // ROM models.c MAX_ITEMS
                 if g.models.is_empty() || g.list_gen == 0 { self.start_scan(&mut g); }
                 if g.scanning { let (n, gen) = (g.models.len() as u16, g.list_gen); g.out.push((T_MODEL_LIST_END, am::model_list_end(n, gen, true))); }
                 else { send_list(&mut g); }
