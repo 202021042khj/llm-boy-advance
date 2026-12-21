@@ -2,6 +2,7 @@
 mod kbhook;
 mod link;
 mod settings;
+mod updater;
 
 use link::LinkState;
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -110,6 +111,9 @@ pub fn run() {
     #[cfg(windows)]
     if let Some(e) = link_state.engine.clone() { kbhook::start(e); }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| { updater::spawn_check(app.handle().clone()); Ok(()) })
         .manage(link_state)
         .on_window_event(|_w, _ev| {
             #[cfg(windows)]

@@ -17,6 +17,10 @@ serde_json = "1"
 lba-bridge = { path = "../../bridge" }
 secrecy = "0.10"
 url = "2"
+# In-app updates from GitHub Releases (latest.json); every update file is checked against the
+# public key in tauri.conf.json. Works without OS code signing.
+tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2"
 
 # W3 keyboard hook (WH_KEYBOARD_LL / LLKHF_INJECTED). Same windows-sys the bridge already uses.
 [target.'cfg(windows)'.dependencies]
