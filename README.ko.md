@@ -16,7 +16,7 @@ C로 작성한 GBA 네이티브 롬이 작은 데스크톱 앱 안의 mGBA(WebAs
 ![GBA](https://img.shields.io/badge/ROM-C%20%2B%20libtonc-8a2be2?style=flat-square)
 ![Bridge](https://img.shields.io/badge/bridge-Rust%20%2B%20Tauri%202-orange?style=flat-square)
 
-[English](README.md) · **한국어**
+[English](README.md) · **한국어** · [日本語](README.ja.md)
 
 [**다운로드**](#-다운로드) · [기능](#-기능) · [동작 원리](#-동작-원리) · [실기에서 실행](docs/real-hardware.ko.md) · [빌드](#-소스에서-빌드)
 

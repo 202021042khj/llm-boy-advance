@@ -1,6 +1,6 @@
 # Running on real hardware
 
-**English** · [한국어](real-hardware.ko.md)
+**English** · [한국어](real-hardware.ko.md) · [日本語](real-hardware.ja.md)
 
 LLM Boy Advance is a real GBA program, so the ROM runs on a Game Boy Advance, GBA SP, Game Boy
 Micro or Nintendo DS / DS Lite (GBA slot) from a flash cart. This page explains how to do that, and

@@ -1,6 +1,6 @@
 # 실기에서 실행하기
 
-[English](real-hardware.md) · **한국어**
+[English](real-hardware.md) · **한국어** · [日本語](real-hardware.ja.md)
 
 LLM Boy Advance는 진짜 GBA 프로그램이라서, 플래시 카트에 넣으면 게임보이 어드밴스, GBA SP,
 게임보이 미크로, 닌텐도 DS / DS Lite(GBA 슬롯)에서 롬이 실행됩니다. 이 문서는 그 방법과, 지금 실기에서

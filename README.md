@@ -16,7 +16,7 @@ app. The app's Rust bridge talks to local and cloud models over the GBA serial l
 ![GBA](https://img.shields.io/badge/ROM-C%20%2B%20libtonc-8a2be2?style=flat-square)
 ![Bridge](https://img.shields.io/badge/bridge-Rust%20%2B%20Tauri%202-orange?style=flat-square)
 
-**English** · [한국어](README.ko.md)
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
 [**Download**](#-download) · [Features](#-features) · [How it works](#-how-it-works) · [Real hardware](docs/real-hardware.md) · [Build](#-build-from-source)
 
