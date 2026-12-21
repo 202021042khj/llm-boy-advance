@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/202021042khj/llm-boy-advance/compare/v0.2.0...v0.3.0) (2026-12-21)
+
+
+### Features
+
+* **app:** connect a real GBA through the USB link adapter ([caa649b](https://github.com/202021042khj/llm-boy-advance/commit/caa649bf8b1aea3044c0e5c58c5ce0835496bc1f))
+* **firmware:** Raspberry Pi Pico link adapter for a real GBA ([6676e09](https://github.com/202021042khj/llm-boy-advance/commit/6676e0974cdfa00a143e83ee78831389bbf91fd1))
+* publish the GBA ROM in every release ([82569dd](https://github.com/202021042khj/llm-boy-advance/commit/82569ddc80406cf214e3877dc67a0dc54b4ff420))
+* Real GBA support (Pico link adapter, ROM in releases, docs in 3 languages) ([0e759a0](https://github.com/202021042khj/llm-boy-advance/commit/0e759a02a358ceffdee65cfba32d97939ef692d4))
+
+
+### Bug Fixes
+
+* **app:** open the settings window from an async command ([8aebe62](https://github.com/202021042khj/llm-boy-advance/commit/8aebe625017c3bbd8ea085eea70cec2477c34c63))
+
 ## [0.2.0](https://github.com/202021042khj/llm-boy-advance/compare/v0.1.0...v0.2.0) (2026-12-21)
 
 
