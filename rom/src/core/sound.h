@@ -6,9 +6,11 @@
 //   PSG channel 4 plays the drums; the melody, harmony and bass are DirectSound sample voices
 //   (MUS_SV voices of original synthesized instruments, rom/gen/music_data.c) mixed in software
 //   at MUS_MIX_RATE into FIFO A: TM0 = sample clock, DMA1 = FIFO refill (special timing),
-//   double buffer of MUS_MIX_N samples swapped in the VBlank ISR (sound_ds_vblank), mixing in
-//   the main loop (sound_tick -> sound_mix, ARM code in IWRAM). TM1 stays free/reserved. The
-//   SIO ISR is never blocked: mixing runs with IRQs enabled, the VBlank hook is 5 register writes.
+//   double buffer of MUS_MIX_N samples swapped in the VBlank ISR (sound_ds_vblank), mixing at
+//   the end of the VBlank IRQ (sound_isr -> sound_tick -> sound_mix, ARM code in IWRAM), run
+//   nested in System mode with the VBlank IRQ masked (core/irq_nest.s): the SIO and TM3 ISRs
+//   are never blocked, and a main loop that overruns a frame no longer slows the music.
+//   TM1 stays free/reserved.
 // Effects take priority on the PSG: they steal the channels they use, the BGM drum is restored
 // afterwards. Effects never touch the sample voices.
 #ifndef LBA_CORE_SOUND_H
@@ -50,10 +52,11 @@ enum { SND_LV_OFF = 0, SND_LV_QUIET = 1, SND_LV_NORMAL = 2, SND_LV_ALL = 3, SND_
 
 void sound_set_level(u8 level);     // SND_LV_*: 0 powers the APU down (PSG + DirectSound)
 bool sound_play(u8 id);             // false = filtered (level, 8f rule, error gap)
-void sound_tick(void);              // once per frame (main loop): effects, BGM, sample mixing
+void sound_tick(void);              // once per frame: effects, BGM, sample mixing (host tests call it)
+void sound_isr(void);               // end of the VBlank IRQ: sound_tick unless the main loop holds the lock
 void sound_approval_repeat(bool arm);   // arm after the chime; disarm when the sheet closes
 void sound_bgm(u8 song);            // BGM_* (rom/gen/music_data.h), 0 stops; same song = no-op
-void sound_note_cycles(u32 cycles); // main loop: CPU cycles sound_tick took (TM2 delta)
+void sound_note_cycles(u32 cycles); // CPU cycles sound_tick took (TM2 delta, from sound_isr)
 void sound_reset_cycles(void);
 
 // Test/host view. tick_*: sound_tick cost in CPU cycles (max, sum over tick_n frames);
