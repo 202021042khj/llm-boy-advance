@@ -1,6 +1,8 @@
 //! Spec §8.10 deadlock table: one reproduction test per row, run against the real
 //! ROM link layer (C, host-compiled) and the Rust host. Each test drives the
 //! condition and asserts that the link keeps moving (bounded recovery).
+// Needs the host-compiled C link layer (feature "romsim", a C compiler): skipped otherwise.
+#![cfg(feature = "romsim")]
 mod common;
 use common::Harness;
 use lba_bridge::protocol::consts::*;

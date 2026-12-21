@@ -116,11 +116,25 @@ mod tests {
         assert_eq!(n("src/a.rs").unwrap(), "src/a.rs");
         assert_eq!(n("./src//b/../a.rs").unwrap(), "src/a.rs");
         assert_eq!(n("src\\a.rs").unwrap(), "src/a.rs");
-        assert_eq!(n("/ws/proj/src").unwrap(), "src");
-        assert_eq!(n("/ws/projX/src"), Err(PathErr::Outside));
+        #[cfg(not(windows))]
+        {
+            assert_eq!(n("/ws/proj/src").unwrap(), "src");
+            assert_eq!(n("/ws/projX/src"), Err(PathErr::Outside));
+            assert_eq!(n("/etc/passwd"), Err(PathErr::Outside));
+        }
+        #[cfg(windows)]
+        {
+            // a leading `/` is relative to the current drive on Windows: always refused
+            assert_eq!(n("/ws/proj/src"), Err(PathErr::RootRelative));
+            assert_eq!(n("/etc/passwd"), Err(PathErr::RootRelative));
+            let w = |p: &str| normalize(p, "C:\\ws\\proj", &|_| false).map(|r| r.as_string());
+            assert_eq!(w("C:\\ws\\proj\\src").unwrap(), "src");
+            assert_eq!(w("c:/WS/proj/src").unwrap(), "src");
+            assert_eq!(w("C:\\ws\\projX\\src"), Err(PathErr::Outside));
+            assert_eq!(w("D:\\ws\\proj\\src"), Err(PathErr::Outside));
+        }
         assert_eq!(n("../x"), Err(PathErr::Escapes));
         assert_eq!(n("a/../../x"), Err(PathErr::Escapes));
-        assert_eq!(n("/etc/passwd"), Err(PathErr::Outside));
         assert_eq!(n("~/x"), Err(PathErr::Outside));
     }
 }

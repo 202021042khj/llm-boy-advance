@@ -1,4 +1,6 @@
 //! Cross tests: C ROM link layer (host-compiled) <-> Rust host protocol.
+// Needs the host-compiled C link layer (feature "romsim", a C compiler): skipped otherwise.
+#![cfg(feature = "romsim")]
 mod common;
 use common::Harness;
 use lba_bridge::protocol::consts::*;

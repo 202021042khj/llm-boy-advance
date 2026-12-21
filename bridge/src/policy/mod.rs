@@ -1,6 +1,7 @@
 //! Policy engine (spec §10.8): risk levels, modes, taint and the per-call verdict.
 pub mod pathnorm;
 pub mod pwsh;
+pub mod pwsh_ast;
 pub mod rules;
 pub mod sandbox;
 pub mod sensitive;

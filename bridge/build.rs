@@ -35,7 +35,7 @@ fn main() {
             .arg(&src)
             .arg("-o").arg(&obj)
             .status()
-            .expect("run C compiler");
+            .unwrap_or_else(|e| no_cc(&cc, "romsim", e));
         assert!(st.success(), "compile {s}");
         objs.push(obj);
     }
@@ -44,7 +44,7 @@ fn main() {
     }
     let lib = out.join("libromlink.a");
     let _ = std::fs::remove_file(&lib);
-    let st = Command::new("ar").arg("crs").arg(&lib).args(&objs).status().expect("run ar");
+    let st = Command::new("ar").arg("crs").arg(&lib).args(&objs).status().unwrap_or_else(|e| no_cc("ar", "romsim/romtext", e));
     assert!(st.success());
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=romlink");
@@ -74,7 +74,7 @@ fn romtext() {
             .arg("-I").arg(root.join("rom/src"))
             .arg("-I").arg(root.join("rom/gen"))
             .arg(&src).arg("-o").arg(&obj)
-            .status().expect("run C compiler");
+            .status().unwrap_or_else(|e| no_cc(&cc, "romtext", e));
         assert!(st.success(), "compile {s}");
         objs.push(obj);
     }
@@ -83,8 +83,20 @@ fn romtext() {
     }
     let lib = out.join("libromtext.a");
     let _ = std::fs::remove_file(&lib);
-    let st = Command::new("ar").arg("crs").arg(&lib).args(&objs).status().expect("run ar");
+    let st = Command::new("ar").arg("crs").arg(&lib).args(&objs).status().unwrap_or_else(|e| no_cc("ar", "romsim/romtext", e));
     assert!(st.success());
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=romtext");
+}
+
+/// A missing C toolchain is the usual reason romsim/romtext fail (e.g. Windows with only
+/// MSVC: build.rs calls gcc/clang-style `cc` and `ar`). Say so instead of a bare panic.
+fn no_cc(tool: &str, feature: &str, e: std::io::Error) -> std::process::ExitStatus {
+    panic!(
+        "\n\nfeature `{feature}` needs a gcc/clang-compatible C compiler and `ar` on PATH, but `{tool}` could not be run ({e}).\n\
+         - macOS: xcode-select --install;  Linux: install gcc or clang + binutils\n\
+         - Windows: install LLVM/clang (e.g. the Visual Studio \"C++ Clang tools for Windows\" component) and set\n\
+           CC=clang and put llvm-ar on PATH as `ar`, or run these tests in Docker (see docs/m7/windows-checklist.md)\n\
+         - or build without --features {feature}\n"
+    )
 }

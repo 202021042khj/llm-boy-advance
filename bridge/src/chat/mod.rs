@@ -137,6 +137,9 @@ pub struct ChatEngine {
 
 impl ChatEngine {
     pub fn new(secrets: Arc<dyn SecretStore>, cfg_path: Option<PathBuf>) -> Arc<Self> {
+        // W4: start the pwsh AST helper early so its cold start is over before the first command
+        #[cfg(windows)]
+        std::thread::spawn(crate::policy::pwsh_ast::warm_up);
         Self::build(secrets, cfg_path, None)
     }
     pub fn with_models(secrets: Arc<dyn SecretStore>, models: Vec<ModelEntry>) -> Arc<Self> { Self::build(secrets, None, Some(models)) }
@@ -509,6 +512,8 @@ impl ChatEngine {
             open_next_approval(&mut g, &self.audit);
         }
     }
+    /// An approval sheet is open on the ROM (desktop input guard: W3 keyboard hook).
+    pub fn approval_open(&self) -> bool { self.inner.lock().unwrap().appr_open.is_some() }
     pub fn rules(&self) -> Vec<String> { self.inner.lock().unwrap().agent.lock().unwrap().rules.list.iter().map(|r| r.label()).collect() }
     pub fn revoke_rule(&self, id: u16) -> bool { let g = self.inner.lock().unwrap(); let ok = g.agent.lock().unwrap().rules.revoke(id); ok }
     pub fn audit_events(&self) -> Vec<String> { self.audit.events() }

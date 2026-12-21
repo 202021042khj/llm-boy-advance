@@ -96,8 +96,11 @@ async fn closed_ports_fail_fast_and_lan_is_never_probed() {
     let res = discovery::scan(&closed).await;
     let total = t0.elapsed();
     assert!(res.iter().all(|r| r.found.is_none()));
-    for r in &res { assert!(r.elapsed < Duration::from_millis(300), "{:?} took {:?}", r.addr, r.elapsed); }
-    assert!(total < Duration::from_millis(300), "parallel scan {:?}", total);
+    // Windows retries a refused SYN (~0.5 s per retry, even on loopback), so a closed port
+    // there ends at PROBE_TIMEOUT (300 ms) rather than at once; allow scheduling slack.
+    let limit = if cfg!(windows) { discovery::PROBE_TIMEOUT + Duration::from_millis(150) } else { Duration::from_millis(300) };
+    for r in &res { assert!(r.elapsed < limit, "{:?} took {:?}", r.addr, r.elapsed); }
+    assert!(total < limit, "parallel scan {:?}", total);
     // non-loopback targets are dropped without any connection attempt
     let lan: Vec<SocketAddr> = vec!["192.168.0.36:8000".parse().unwrap(), "10.0.0.1:11434".parse().unwrap(), "8.8.8.8:80".parse().unwrap()];
     let r = discovery::scan(&lan).await;

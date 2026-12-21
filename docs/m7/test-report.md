@@ -12,7 +12,7 @@
 | 1 | 소크(스트리밍 + 에이전트 + `noisy`) | **사용자 수용(user-accepted)**. 2시간은 사용자가 1시간으로 줄였고, 1차 실행 뒤 사용자가 중단을 결정했다 | 아래 "기준 1 상세" |
 | 2 | 깨끗한 Windows 11 VM 설치 → 첫 실행 → 워크스페이스 → 로컬 모델 채팅 | **PENDING (Windows)** | 절차: `docs/m7/windows-checklist.md` W1. macOS 대체 확인(아래 "패키지")은 PASS |
 | 3 | `cargo build --features hw`, `Read + Write` 위 SerialPort, 프로세스 내 RP2040 시뮬레이터, 3 트랜스포트 공통 스위트 | **PASS** | 아래 "기준 3 상세" |
-| 4 | Nintendo 로고·기기 외형 없음, ROM 헤더 0x04–0x9F 바이트 검사, NOTICE 완비 | **PASS(조건부)** | `docs/m7/trademark-checklist.md`. 헤더 0x04–0x9F가 156바이트 모두 0이다(일반 ROM, 테스트 ROM, 번들 ROM). 조건: Windows 크레이트 목록 PENDING, libtonc 라이선스 원문 대조, 워드마크·"GBA" 문자열 법률 검토 |
+| 4 | Nintendo 로고·기기 외형 없음, ROM 헤더 0x04–0x9F 바이트 검사, NOTICE 완비 | **PASS(조건부)** | `docs/m7/trademark-checklist.md`. 헤더 0x04–0x9F가 156바이트 모두 0이다(일반 ROM, 테스트 ROM, 번들 ROM). 조건: Windows 크레이트 목록 PENDING(2026-12-21 Windows에서 생성 완료, 아래 Windows 1차 결과), libtonc 라이선스 원문 대조, 워드마크·"GBA" 문자열 법률 검토 |
 
 ### 기준 1 상세 (소크)
 
@@ -107,10 +107,29 @@
 
 - WebKit RSS가 1시간 안에서 150 MB–1 GB로 출렁였고 마지막 표본이 최고였다. 장시간(수 시간) 사용 시 메모리 사용이 클 수 있다. 원인 조사(WebKit 메모리 압력 시 회수 여부, mGBA 캔버스·IPC 버퍼)가 남아 있다.
 - 수정한 소크 드라이버는 장시간 실행으로 검증하지 않았다.
-- Windows 코드: Job Object는 컴파일만 기대할 뿐 한 번도 빌드되지 않았다. `WH_KEYBOARD_LL`과 pwsh AST 헬퍼는 코드가 없다. Windows 하드링크 수와 파일 ID는 스텁이다. 자세한 내용은 `windows-checklist.md`.
+- Windows 코드: (macOS 시점 기록) Job Object는 빌드된 적이 없었고, `WH_KEYBOARD_LL`과 pwsh AST 헬퍼는 코드가 없었고, 하드링크 수·파일 ID는 스텁이었다. 2026-12-21 Windows 1차에서 모두 구현·자동 테스트했다(아래 절). 남은 것은 수동 확인과 C 컴파일러가 필요한 테스트다.
 - libtonc 라이선스는 상류 표기를 근거로 적었다. 원문 대조가 남아 있다.
 - 워드마크("LLM BOY / ADVANCE" 배치)와 "GBA" 문자열은 공개 배포 전 상표 검토 대상이다.
 
 ## 남은 PENDING (Windows)
 
-`docs/m7/windows-checklist.md`: W1 VM 설치(기준 2), W2 Job Object, W3 `WH_KEYBOARD_LL`/`LLKHF_INJECTED`(구현 필요), W4 pwsh AST(구현 필요), W5 정션·하드링크(일부 구현 필요), W6 WebView2 한글 이중 확정, W7 Windows NOTICE 목록.
+(macOS 시점) `docs/m7/windows-checklist.md`: W1 VM 설치(기준 2), W2 Job Object, W3 `WH_KEYBOARD_LL`/`LLKHF_INJECTED`(구현 필요), W4 pwsh AST(구현 필요), W5 정션·하드링크(일부 구현 필요), W6 WebView2 한글 이중 확정, W7 Windows NOTICE 목록.
+
+## Windows 1차 결과 (2026-12-21)
+
+환경: Windows 11 Pro 10.0.26300, Rust 1.100.1 stable MSVC(rustup 없음), VS 2022 Build Tools, pwsh 7, Node 24, pnpm 12.9.1. 크레이트는 오프라인 vendor(`scripts/vendor-crates.ps1`, 체크리스트 참고).
+
+| 항목 | 결과 | 근거 |
+|---|---|---|
+| 브리지 `cargo test --release` | **PASS** | lib 36, chat_engine 5, discovery_http 6, m5_agent 16, m5_policy 10(Windows 전용 3개 포함), m5_providers 4, m6 11, model_item 4, providers_fixtures 11. 실패 0. romsim/romtext 테스트는 기능 플래그로 건너뜀(C 컴파일러 없음) |
+| 처음 실패 원인 | 수정 | `canonicalize`의 `\\?\` 접두어 때문에 모든 워크스페이스가 "remote path"로 거부됨(m5_agent 15건 등). Windows Job의 `kill_tree`가 빈 함수라 타임아웃·STOP 때 멈춤. 테스트의 POSIX 전용 가정(`/ws/...`, `sh` 명령, `rm -rf`). 닫힌 포트의 Windows SYN 재시도(discovery 300 ms 한도) |
+| W2 Job Object | **PASS** | 손자·증손자까지 타임아웃·STOP·명령 종료 모두 사라짐(`m5_policy::run_env_strip_cwd_and_kill`) |
+| W3 LL 키보드 훅 | **PASS(자동)** / SendKeys 수동 PENDING | 판정 표 + 실제 훅이 `SendInput` 주입 키의 `LLKHF_INJECTED`를 봄(`app/src-tauri` `cargo test` 6/6) |
+| W4 pwsh AST | **PASS** | 콜드 스타트 약 450 ms, 요청 3–50 ms. 체크리스트 3사례 동일 판정, 중첩 명령은 AST가 더 엄격 |
+| W5 정션·하드링크 | **PASS** | 정션 경유 읽기·쓰기·cwd 거부, 하드링크 쓰기 `HardLink(2)`, 파일 ID = 볼륨 일련번호 + 파일 인덱스 |
+| W7 NOTICE | **PASS** | 3개 타깃 모두 포함, 336개 크레이트(Windows 전용 30개 추가). npm 행은 기존 값 유지(app/node_modules 없음) |
+| 앱 `cargo build` / `cargo test` | **PASS** | dev 빌드 성공, 테스트 6/6 |
+| W1 패키지·VM, W6 한글 IME | **PENDING(수동)** | `app/pnpm-lock.yaml`(v6)과 pnpm 12가 맞지 않아 `pnpm install --frozen-lockfile` 실패. 결정 필요 |
+| romsim/romtext/골든 | **PENDING** | gcc/clang 필요. 제안: VS "C++ Clang tools for Windows" 구성 요소(승인 필요) 또는 Docker |
+
+남은 PENDING (Windows): W1, W3 SendKeys 수동 확인, W6, romsim/romtext/골든 테스트.

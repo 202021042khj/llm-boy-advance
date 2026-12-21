@@ -54,7 +54,7 @@ impl Workspace {
     /// Register a workspace root. `app_dirs` are this app's data/config/audit folders: the
     /// root may be neither one of them nor an ancestor of one.
     pub fn open(path: &Path, app_dirs: &[PathBuf]) -> Result<Self, SbErr> {
-        let root = std::fs::canonicalize(path).map_err(io)?;
+        let root = canon(path).map_err(io)?;
         deny_root(&root, app_dirs)?;
         let dir = Dir::open_ambient_dir(&root, ambient_authority()).map_err(io)?;
         let root_id = dir_id(&dir)?;
@@ -85,7 +85,7 @@ impl Workspace {
         let mut f2 = &f;
         let mut buf = vec![];
         f2.read_to_end(&mut buf).map_err(io)?;
-        let meta = meta_of(&md, &buf);
+        let meta = meta_of(&f, &md, &buf)?;
         Ok((f, meta))
     }
 
@@ -99,7 +99,8 @@ impl Workspace {
         if md.len() > max { return Err(SbErr::Io(format!("file too large ({} bytes, limit {max})", md.len()))); }
         let mut buf = Vec::with_capacity(md.len() as usize);
         (&f).read_to_end(&mut buf).map_err(io)?;
-        Ok((buf.clone(), meta_of(&md, &buf)))
+        let m = meta_of(&f, &md, &buf)?;
+        Ok((buf, m))
     }
 
     /// Current meta of an existing file without following a final symlink. None = absent.
@@ -142,10 +143,9 @@ impl Workspace {
                 let mut oo = OpenOptions::new(); oo.read(true); oo.follow(FollowSymlinks::No);
                 let f = pdir.open_with(&name, &oo).map_err(io)?.into_std();
                 let md = f.metadata().map_err(io)?;
-                let nl = nlink(&md);
-                if nl > 1 { return Err(SbErr::HardLink(nl)); }
                 let mut cur = vec![]; (&f).read_to_end(&mut cur).map_err(io)?;
-                let m = meta_of(&md, &cur);
+                let m = meta_of(&f, &md, &cur)?;
+                if m.nlink > 1 { return Err(SbErr::HardLink(m.nlink)); }
                 if let Some(b) = base { if b != m.sha256 { return Err(SbErr::Changed); } }
                 if let Some(id) = expect_id { if id != m.id { return Err(SbErr::Changed); } }
             }
@@ -163,7 +163,7 @@ impl Workspace {
         let mut oo = OpenOptions::new(); oo.read(true); oo.follow(FollowSymlinks::No);
         let f = pdir.open_with(&name, &oo).map_err(io)?.into_std();
         let md = f.metadata().map_err(io)?;
-        Ok(meta_of(&md, bytes))
+        meta_of(&f, &md, bytes)
     }
 
     pub fn remove_file(&self, rel: &RelPath) -> Result<(), SbErr> { self.dir.remove_file(rel.as_string()).map_err(io) }
@@ -213,6 +213,9 @@ impl Workspace {
 
 /// Component-wise prefix check (case-insensitive on macOS/Windows default volumes).
 pub fn under(root: &Path, p: &Path) -> bool {
+    // Windows: `\\?\C:\x` and `C:\x` are the same path; compare without the verbatim prefix
+    #[cfg(windows)]
+    let (root, p) = (&win::strip_verbatim(&root.to_string_lossy()), &win::strip_verbatim(&p.to_string_lossy()));
     let rc: Vec<_> = root.components().collect();
     let pc: Vec<_> = p.components().collect();
     if pc.len() < rc.len() { return false; }
@@ -226,15 +229,22 @@ fn deny_root(root: &Path, app_dirs: &[PathBuf]) -> Result<(), SbErr> {
     let deny = |why: &str| Err(SbErr::DeniedRoot(format!("{} ({why})", root.display())));
     if root.parent().is_none() { return deny("filesystem root"); }
     if let Some(h) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let h = std::fs::canonicalize(h).unwrap_or_default();
-        if h == root { return deny("home folder itself"); }
-        if root == h.join("Library") || root == h.join("AppData") { return deny("user library"); }
+        let h = canon(Path::new(&h)).unwrap_or_default();
+        let same = |a: &Path, b: &Path| under(a, b) && under(b, a);
+        if same(&h, root) { return deny("home folder itself"); }
+        if same(root, &h.join("Library")) || same(root, &h.join("AppData")) { return deny("user library"); }
     }
-    let sys: &[&str] = if cfg!(windows) { &["C:\\Windows", "C:\\Program Files", "C:\\Program Files (x86)", "C:\\ProgramData"] }
-        else { &["/System", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/Library", "/Applications", "/var", "/private/var", "/opt", "/dev", "/Volumes"] };
-    for s in sys { let s = Path::new(s); if under(s, root) || root == s { return deny("system folder"); } }
+    #[cfg(windows)]
+    let sys: Vec<PathBuf> = {
+        let mut v: Vec<PathBuf> = ["C:\\Windows", "C:\\Program Files", "C:\\Program Files (x86)", "C:\\ProgramData"].iter().map(PathBuf::from).collect();
+        for k in ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"] { if let Some(p) = std::env::var_os(k) { v.push(PathBuf::from(p)); } }
+        v
+    };
+    #[cfg(not(windows))]
+    let sys: Vec<PathBuf> = ["/System", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/Library", "/Applications", "/var", "/private/var", "/opt", "/dev", "/Volumes"].iter().map(PathBuf::from).collect();
+    for s in &sys { if under(s, root) { return deny("system folder"); } }
     for a in app_dirs {
-        let a = std::fs::canonicalize(a).unwrap_or_else(|_| a.clone());
+        let a = canon(a).unwrap_or_else(|_| a.clone());
         if under(&a, root) || under(root, &a) { return deny("app data folder or its ancestor"); }
     }
     let s = root.to_string_lossy();
@@ -244,25 +254,47 @@ fn deny_root(root: &Path, app_dirs: &[PathBuf]) -> Result<(), SbErr> {
 
 pub fn sha256(b: &[u8]) -> [u8; 32] { let mut h = Sha256::new(); h.update(b); h.finalize().into() }
 
-fn meta_of(md: &std::fs::Metadata, bytes: &[u8]) -> FileMeta {
+/// `std::fs::canonicalize`, minus the Windows verbatim prefix (`\\?\C:\x` → `C:\x`,
+/// `\\?\UNC\s\x` → `\\s\x`) so roots compare with `GetFinalPathNameByHandleW` output and
+/// UNC roots are still recognised as remote.
+fn canon(p: &Path) -> std::io::Result<PathBuf> {
+    let c = std::fs::canonicalize(p)?;
+    #[cfg(windows)]
+    { Ok(win::strip_verbatim(&c.to_string_lossy())) }
+    #[cfg(not(windows))]
+    { Ok(c) }
+}
+
+fn meta_of(f: &std::fs::File, md: &std::fs::Metadata, bytes: &[u8]) -> Result<FileMeta, SbErr> {
     let mtime_ns = md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as i128).unwrap_or(0);
-    FileMeta { id: id_of(md), size: md.len(), mtime_ns, nlink: nlink(md), sha256: sha256(bytes) }
+    let (id, nl) = id_nlink(f, md)?;
+    Ok(FileMeta { id, size: md.len(), mtime_ns, nlink: nl, sha256: sha256(bytes) })
 }
 
 #[cfg(unix)]
-fn id_of(md: &std::fs::Metadata) -> FileId { use std::os::unix::fs::MetadataExt; FileId { dev: md.dev(), ino: md.ino() } }
-#[cfg(unix)]
-fn nlink(md: &std::fs::Metadata) -> u64 { use std::os::unix::fs::MetadataExt; md.nlink() }
+fn id_nlink(_f: &std::fs::File, md: &std::fs::Metadata) -> Result<(FileId, u64), SbErr> {
+    use std::os::unix::fs::MetadataExt;
+    Ok((FileId { dev: md.dev(), ino: md.ino() }, md.nlink()))
+}
+/// Windows: `GetFileInformationByHandle` on the open handle (volume serial + 64-bit file
+/// index, `nNumberOfLinks`). std's equivalents are still unstable.
 #[cfg(windows)]
-fn id_of(_md: &std::fs::Metadata) -> FileId { FileId { dev: 0, ino: 0 } } // replaced by FILE_ID_INFO via handle in win::file_id
-#[cfg(windows)]
-fn nlink(_md: &std::fs::Metadata) -> u64 { 1 } // see win::nlink (GetFileInformationByHandle)
+fn id_nlink(f: &std::fs::File, _md: &std::fs::Metadata) -> Result<(FileId, u64), SbErr> {
+    use std::os::windows::io::AsRawHandle;
+    win::info(f.as_raw_handle() as _)
+}
 
-fn dir_id(d: &Dir) -> Result<FileId, SbErr> { let md = d.dir_metadata().map_err(io)?; Ok(cap_id(&md)) }
 #[cfg(unix)]
-fn cap_id(md: &cap_std::fs::Metadata) -> FileId { use cap_std::fs::MetadataExt; FileId { dev: md.dev(), ino: md.ino() } }
+fn dir_id(d: &Dir) -> Result<FileId, SbErr> {
+    use cap_std::fs::MetadataExt;
+    let md = d.dir_metadata().map_err(io)?;
+    Ok(FileId { dev: md.dev(), ino: md.ino() })
+}
 #[cfg(windows)]
-fn cap_id(_md: &cap_std::fs::Metadata) -> FileId { FileId { dev: 0, ino: 0 } }
+fn dir_id(d: &Dir) -> Result<FileId, SbErr> {
+    use std::os::windows::io::{AsHandle, AsRawHandle};
+    Ok(win::info(d.as_handle().as_raw_handle() as _)?.0)
+}
 
 #[cfg(target_os = "macos")]
 fn fd_path(fd: std::os::fd::RawFd) -> Result<PathBuf, SbErr> {
@@ -289,16 +321,25 @@ fn dir_final_path(d: &Dir) -> Result<PathBuf, SbErr> { use std::os::windows::io:
 
 #[cfg(windows)]
 mod win {
-    //! PENDING (Windows): compiled only on Windows, not exercised by the macOS test run.
-    use super::SbErr;
+    //! Windows handle queries (exercised by the Windows test run, docs/m7/windows-checklist.md W5).
+    use super::{FileId, SbErr};
     use std::path::PathBuf;
-    use windows_sys::Win32::Storage::FileSystem::{GetFinalPathNameByHandleW, FILE_NAME_NORMALIZED, VOLUME_NAME_DOS};
+    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION, FILE_NAME_NORMALIZED, VOLUME_NAME_DOS};
+    pub fn strip_verbatim(s: &str) -> PathBuf {
+        PathBuf::from(s.strip_prefix("\\\\?\\UNC\\").map(|r| format!("\\\\{r}")).unwrap_or_else(|| s.strip_prefix("\\\\?\\").unwrap_or(s).to_string()))
+    }
     pub fn final_path(h: windows_sys::Win32::Foundation::HANDLE) -> Result<PathBuf, SbErr> {
         let mut buf = vec![0u16; 32768];
         let n = unsafe { GetFinalPathNameByHandleW(h, buf.as_mut_ptr(), buf.len() as u32, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS) };
         if n == 0 || n as usize >= buf.len() { return Err(SbErr::Io(std::io::Error::last_os_error().to_string())); }
-        let s = String::from_utf16_lossy(&buf[..n as usize]);
-        let s = s.strip_prefix("\\\\?\\UNC\\").map(|r| format!("\\\\{r}")).unwrap_or_else(|| s.trim_start_matches("\\\\?\\").to_string());
-        Ok(PathBuf::from(s))
+        Ok(strip_verbatim(&String::from_utf16_lossy(&buf[..n as usize])))
+    }
+    /// (volume serial + file index, number of links) of an open handle.
+    pub fn info(h: windows_sys::Win32::Foundation::HANDLE) -> Result<(FileId, u64), SbErr> {
+        // SAFETY: `h` is a live handle owned by the caller; `bi` is a plain out-struct.
+        let mut bi: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+        if unsafe { GetFileInformationByHandle(h, &mut bi) } == 0 { return Err(SbErr::Io(std::io::Error::last_os_error().to_string())); }
+        let ino = (bi.nFileIndexHigh as u64) << 32 | bi.nFileIndexLow as u64;
+        Ok((FileId { dev: bi.dwVolumeSerialNumber as u64, ino }, bi.nNumberOfLinks as u64))
     }
 }

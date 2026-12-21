@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod kbhook;
 mod link;
 mod settings;
 
@@ -103,8 +105,16 @@ pub fn run() {
     lba_bridge::security::logroll::install_panic_hook(logs.clone());
     lba_bridge::security::logroll::RollingLog::new(&logs, "app")
         .line(&format!("start v{} {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+    let link_state = LinkState::new();
+    // W3: injected-key guard (Windows); hook lives only while the window has focus
+    #[cfg(windows)]
+    if let Some(e) = link_state.engine.clone() { kbhook::start(e); }
     tauri::Builder::default()
-        .manage(LinkState::new())
+        .manage(link_state)
+        .on_window_event(|_w, _ev| {
+            #[cfg(windows)]
+            match _ev { tauri::WindowEvent::Focused(f) => kbhook::on_focus(*f), tauri::WindowEvent::Destroyed => kbhook::uninstall(), _ => {} }
+        })
         .invoke_handler(tauri::generate_handler![link_pump, load_rom, startup_config, report_status,
             settings::open_settings, settings::list_providers, settings::rescan, settings::save_endpoint, settings::remove_endpoint,
             settings::set_key, settings::remove_key, settings::ime_commit, settings::ime_compose, settings::ime_key,

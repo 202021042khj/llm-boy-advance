@@ -196,8 +196,9 @@ fn r3_session_refused_and_hold_required() {
     std::thread::sleep(Duration::from_millis(320));
     assert_eq!(h.decide(&r, 1, |d| d.hold_frames = 12), result::POLICY_REFUSED);
     assert!(h.finish()); assert!(h.ws.join("build").exists());
-    // held 30 frames: accepted
-    let steps = vec![MockProvider::call("c1", "run_command", json!({"command": "rm -rf build"})), MockProvider::say("ok")];
+    // held 30 frames: accepted (the host shell must really delete: PowerShell on Windows)
+    let rm = if cfg!(windows) { "Remove-Item -Recurse -Force build" } else { "rm -rf build" };
+    let steps = vec![MockProvider::call("c1", "run_command", json!({"command": rm})), MockProvider::say("ok")];
     let mut h = setup("r3c", steps, Mode::Agent);
     std::fs::create_dir_all(h.ws.join("build")).unwrap();
     h.send("clean"); let r = h.next_req().unwrap();

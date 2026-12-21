@@ -136,6 +136,9 @@ pub fn evaluate(raw: &str, p: &Parsed, ws_root: &str, app_markers: &[String], po
         // recursive delete
         let recursive_rm = (c == "rm" && args.iter().any(|a| (a.starts_with('-') && !a.starts_with("--") && (a.contains('r'))) || a == "--recursive"))
             || (c == "remove-item" && a_has("-recurse"))
+            // POSIX-style cluster typed into PowerShell (`rm -rf x`): treated as recursive,
+            // the conservative reading (it only raises the risk)
+            || (c == "remove-item" && args.iter().any(|a| a.len() > 2 && a.starts_with('-') && !a.starts_with("--") && a.contains('r') && a[1..].chars().all(|ch| "rfvid".contains(ch))))
             || ((c == "rd" || c == "rmdir") && a_has("/s"))
             || ((c == "del" || c == "erase") && a_has("/s"));
         if recursive_rm {
@@ -306,11 +309,22 @@ pub fn classify(cmd: &str, ws_root: &str, app_markers: &[String]) -> CmdClass {
     if cfg!(windows) {
         let p = super::pwsh::parse(&norm);
         let mut c = evaluate(cmd, &p, ws_root, app_markers, false);
-        c.allowlisted = false; // tokenizer fallback: no auto-allow (§10.8.4-2)
+        // W4: the pwsh AST helper, when it answers within 300 ms, adds its own findings
+        // (nested commands, real parameter/command ASTs); the stricter result wins.
+        if let Some(ast) = super::pwsh_ast::parse(&norm) { c = stricter(c, evaluate(cmd, &ast, ws_root, app_markers, false)); }
+        c.allowlisted = false; // no auto-allow on Windows (§10.8.4-2)
         c
     } else {
         evaluate(cmd, &parse_posix(&norm), ws_root, app_markers, true)
     }
+}
+
+/// Merge two verdicts on the same command text: higher risk, union of reasons and flags.
+pub fn stricter(a: CmdClass, b: CmdClass) -> CmdClass {
+    let mut reasons = a.reasons;
+    for r in b.reasons { if !reasons.contains(&r) { reasons.push(r); } }
+    CmdClass { risk: a.risk.max(b.risk), reasons, compound: a.compound || b.compound, normalized: a.normalized,
+        allowlisted: a.allowlisted && b.allowlisted && a.risk.max(b.risk) == Risk::R0, network: a.network || b.network, always_ok: a.always_ok && b.always_ok }
 }
 
 /// Network-ish commands whose output taints the session (§10.8.1 E-6).

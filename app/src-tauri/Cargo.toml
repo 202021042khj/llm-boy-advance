@@ -17,3 +17,7 @@ serde_json = "1"
 lba-bridge = { path = "../../bridge" }
 secrecy = "0.10"
 url = "2"
+
+# W3 keyboard hook (WH_KEYBOARD_LL / LLKHF_INJECTED). Same windows-sys the bridge already uses.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_LibraryLoader"] }

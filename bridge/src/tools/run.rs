@@ -57,10 +57,18 @@ pub async fn run(command: &str, cwd: &Path, timeout: Duration, env: Vec<(String,
     c.current_dir(cwd).env_clear().envs(env).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(unix)]
     { c.process_group(0); }
+    // Windows: start suspended so the child cannot spawn anything before it is in the job
+    #[cfg(windows)]
+    { c.creation_flags(win::CREATE_SUSPENDED | win::CREATE_NO_WINDOW); }
     let mut child = c.spawn()?;
     #[cfg(windows)]
-    let _job = win::assign_job(&child);
+    let job = match win::assign_job(&child) {
+        Ok(j) => j,
+        Err(e) => { let _ = child.start_kill(); let _ = child.wait().await; return Err(e); } // fail closed: never run outside a job
+    };
     let pid = child.id();
+    #[cfg(windows)]
+    let kill_tree = |_pid: Option<u32>| job.terminate();
     let mut so = child.stdout.take().unwrap(); let mut se = child.stderr.take().unwrap();
     let rd = async move {
         let (mut a, mut b) = (vec![], vec![]);
@@ -88,13 +96,16 @@ fn shell_command(cmd: &str) -> tokio::process::Command {
     // pwsh 7 if present, else Windows PowerShell 5.1; -EncodedCommand = UTF-16LE base64 (§10.6)
     let pre = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$ProgressPreference='SilentlyContinue';";
     let utf16: Vec<u8> = format!("{pre}{cmd}").encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
-    let exe = if which("pwsh.exe") { "pwsh.exe" } else { "powershell.exe" };
+    // resolved against the bridge's own PATH (the child's PATH comes from the allow-list)
+    let exe = which("pwsh.exe").or_else(|| which("powershell.exe")).unwrap_or_else(|| "powershell.exe".into());
     let mut c = tokio::process::Command::new(exe);
     c.args(["-NoProfile", "-NonInteractive", "-NoLogo", "-EncodedCommand", &b64(&utf16)]);
     c
 }
 #[cfg(windows)]
-fn which(exe: &str) -> bool { std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file())).unwrap_or(false) }
+pub(crate) fn which(exe: &str) -> Option<std::path::PathBuf> {
+    std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(exe)).find(|f| f.is_file()))
+}
 #[cfg(windows)]
 fn b64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -111,27 +122,63 @@ fn b64(b: &[u8]) -> String {
 pub fn kill_tree(pid: Option<u32>) {
     if let Some(p) = pid { unsafe { libc::killpg(p as libc::pid_t, libc::SIGKILL); } }
 }
+/// Windows: the tree is killed through the run's Job Object (`win::Job::terminate`, and
+/// KILL_ON_JOB_CLOSE when the handle drops); there is no pid-based kill.
 #[cfg(windows)]
-pub fn kill_tree(_pid: Option<u32>) { /* the Job handle kills the tree when dropped (KILL_ON_JOB_CLOSE) */ }
+pub fn kill_tree(_pid: Option<u32>) {}
 
 #[cfg(windows)]
 mod win {
-    //! PENDING (Windows): Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (no breakaway).
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    //! Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (no breakaway). The child is
+    //! created suspended, assigned, then resumed, so every descendant is born in the job.
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32};
     use windows_sys::Win32::System::JobObjects::*;
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    pub const CREATE_SUSPENDED: u32 = windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
+    pub const CREATE_NO_WINDOW: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
     pub struct Job(HANDLE);
     impl Drop for Job { fn drop(&mut self) { unsafe { CloseHandle(self.0); } } }
-    pub fn assign_job(child: &tokio::process::Child) -> Option<Job> {
+    // A job object handle is a kernel handle, usable from any thread; it is held across
+    // awaits in run_turn, whose future must be Send.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+    impl Job {
+        /// Kill every process in the job (child, grandchildren, ...). Idempotent.
+        pub fn terminate(&self) { unsafe { TerminateJobObject(self.0, 1); } }
+    }
+    fn last() -> std::io::Error { std::io::Error::last_os_error() }
+    pub fn assign_job(child: &tokio::process::Child) -> std::io::Result<Job> {
         unsafe {
             let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if h.is_null() { return None; }
+            if h.is_null() { return Err(last()); }
+            let job = Job(h);
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY;
             info.JobMemoryLimit = 4 << 30;
-            SetInformationJobObject(h, JobObjectExtendedLimitInformation, &info as *const _ as _, std::mem::size_of_val(&info) as u32);
-            let ph = child.raw_handle()? as HANDLE;
-            AssignProcessToJobObject(h, ph);
-            Some(Job(h))
+            if SetInformationJobObject(h, JobObjectExtendedLimitInformation, &info as *const _ as _, std::mem::size_of_val(&info) as u32) == 0 { return Err(last()); }
+            let ph = child.raw_handle().ok_or_else(|| std::io::Error::other("child already exited"))? as HANDLE;
+            if AssignProcessToJobObject(h, ph) == 0 { return Err(last()); }
+            resume_process(child.id().ok_or_else(|| std::io::Error::other("no pid"))?)?;
+            Ok(job)
         }
+    }
+    /// Resume the (single, suspended) primary thread of a process created with CREATE_SUSPENDED.
+    unsafe fn resume_process(pid: u32) -> std::io::Result<()> {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if snap == INVALID_HANDLE_VALUE { return Err(last()); }
+        let mut te: THREADENTRY32 = std::mem::zeroed();
+        te.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut resumed = 0;
+        let mut ok = Thread32First(snap, &mut te);
+        while ok != 0 {
+            if te.th32OwnerProcessID == pid {
+                let th = OpenThread(THREAD_SUSPEND_RESUME, 0, te.th32ThreadID);
+                if !th.is_null() { if ResumeThread(th) != u32::MAX { resumed += 1; } CloseHandle(th); }
+            }
+            ok = Thread32Next(snap, &mut te);
+        }
+        CloseHandle(snap);
+        if resumed == 0 { Err(std::io::Error::other("could not resume the child's thread")) } else { Ok(()) }
     }
 }

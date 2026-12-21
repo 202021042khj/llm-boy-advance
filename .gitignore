@@ -41,3 +41,7 @@ tests/**/*.generated.lua
 # M6: downloaded upstream data (raw dictionaries / Unihan), rebuilt locally
 /tools/mozc-dict/
 /tools/unihan/
+
+# offline cargo (scripts/vendor-crates.ps1)
+/vendor/
+/.cargo/

@@ -35,8 +35,20 @@ walk(meta.resolve.root);
 const own = new Set(["llm-boy-advance", "lba-bridge"]);
 const crates = [...seen].map((id) => byId.get(id)).filter((p) => p && !own.has(p.name))
   .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
-const npm = JSON.parse(execFileSync("pnpm", ["licenses", "list", "--prod", "--json"], { cwd: join(repo, "app") }).toString());
-const npmRows = Object.values(npm).flat().map((p) => `  ${p.name} ${p.version}  ${p.license}`);
+const p = join(repo, "NOTICE");
+let s = readFileSync(p, "utf8");
+// npm rows need app/node_modules (pnpm install). Without it, keep the rows already in NOTICE
+// (the npm list does not depend on the platform) and say so.
+let npmRows;
+try {
+  const npm = JSON.parse(execFileSync("pnpm", ["licenses", "list", "--prod", "--json"], { cwd: join(repo, "app"), stdio: ["ignore", "pipe", "ignore"], shell: process.platform === "win32" }).toString());
+  npmRows = Object.values(npm).flat().map((p) => `  ${p.name} ${p.version}  ${p.license}`);
+} catch {
+  const m = s.match(/npm \(bundled into the web frontend\):\n((?: {2}.*\n)*)/);
+  if (!m) throw new Error("pnpm licenses failed and NOTICE has no npm rows to keep (run pnpm install in app/)");
+  npmRows = m[1].trimEnd().split("\n");
+  console.log("pnpm licenses unavailable (no app/node_modules?): kept the existing npm rows");
+}
 const byLic = {};
 for (const c of crates) byLic[c.license ?? "(see crate)"] = (byLic[c.license ?? "(see crate)"] ?? 0) + 1;
 const body = [
@@ -56,8 +68,6 @@ const body = [
   "Rust crates:",
   ...crates.map((c) => `  ${c.name} ${c.version}  ${c.license ?? (c.license_file ? "license file: " + c.license_file : "(unspecified)")}`),
 ].join("\n");
-const p = join(repo, "NOTICE");
-let s = readFileSync(p, "utf8");
 const A = "<!-- BEGIN GENERATED DEPENDENCIES -->", B = "<!-- END GENERATED DEPENDENCIES -->";
 const block = `${A}\n-------------------------------------------------------------------------------\n${body}\n${B}\n`;
 s = s.includes(A) ? s.replace(new RegExp(`${A}[\\s\\S]*?${B}\\n?`), block) : s.trimEnd() + "\n\n" + block;

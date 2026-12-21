@@ -1,5 +1,7 @@
 //! Replays fuzzer findings (tests/fuzz-regressions/*) through the same scenario as the
 //! cargo-fuzz target `link_exactly_once`.
+// Needs the host-compiled C link layer (feature "romsim", a C compiler): skipped otherwise.
+#![cfg(feature = "romsim")]
 use lba_bridge::romsim::{exactly_once, ByteSrc};
 
 #[test]
