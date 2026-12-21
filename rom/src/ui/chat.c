@@ -7,6 +7,8 @@
 #include "core/sound.h"
 #include "app/app.h"
 #include "link/link.h"
+#include "llm/tinyllm.h"
+#include <tonc_memmap.h>
 #include "text/ime.h"
 
 #define IN_MAX        LINK_OQ_TEXT_MAX
@@ -124,6 +126,7 @@ static u8 s_offline_drawn, s_force_offline;
 static bool chat_offline(void)
 {
     if (s_force_offline) return true;
+    if (g_local_model) return false;
     return link_state() != LBA_ST_SESSION && link_stats()->sessions > 0;
 }
 static StrId mode_str(u8 m) { static const StrId k[4] = { STR_MODE_CHAT, STR_MODE_AGENT, STR_MODE_AGENT_EDIT, STR_MODE_PLAN }; return k[m & 3]; }
@@ -667,11 +670,84 @@ static void ren_finish(bool ok)
 }
 
 static u32 s_turn_f0;   // M7: frame of the last send (long-task jingle)
+
+// ------------------------------------------------------------------ on-GBA model
+// g_local_model: the message is the start of a story; stories260K continues it here in
+// slices of a forward pass (tl_step, about 1.5-2 frames each), and the text goes through
+// the same pending queue as streamed model text. About 2-3 tokens per second.
+#if TL_PRESENT
+#define TL_PROMPT_MAX 56
+static void show_stopped(void);
+static u8 s_tl_run, s_tl_open;
+static void local_finish(bool stopped)
+{
+    if (!s_tl_run) return;
+    s_tl_run = 0;
+    if (s_tl_open) { pq_push(MB_ROLE_MODEL, MB_APPEND_LINE_END, 0, 0); s_tl_open = 0; }
+    if (stopped) show_stopped();
+    sound_play(SND_REPLY);
+    s_busy = 0; s_state = ST_IDLE; s_stop_sent = 0;
+    if (s_active) { draw_chip(); draw_hint(); }
+}
+static void local_send(void)
+{
+    char prompt[TL_PROMPT_MAX + 1];
+    u32 n = s_in_len;
+    if (n > TL_PROMPT_MAX) { n = TL_PROMPT_MAX; while (n && (s_in[n] & 0xC0) == 0x80) n--; }
+    for (u32 i = 0; i < n; i++) prompt[i] = (char)s_in[i];
+    prompt[n] = 0;
+    if (tl_begin(prompt, 52429 /* 0.8 */, g_frame * 2654435761u + 1) < 0) { sound_play(SND_BUZZ); return; }
+    pq_push(MB_ROLE_USER, MB_APPEND_NEW_TURN | MB_APPEND_LINE_END, s_in, s_in_len);
+    pq_push(MB_ROLE_MODEL, MB_APPEND_NEW_TURN, (const u8 *)prompt, n);   // the story starts with the prompt
+    s_tl_run = 1; s_tl_open = 1;
+    s_res.turns_sent++;
+    sound_play(SND_SEND); s_turn_f0 = g_frame;
+    s_in_len = 0;
+    s_stop_sent = 0; s_stopped_shown = 0;
+    s_busy = 1; s_state = ST_STREAMING;
+    if (s_osk) set_osk(false); else draw_input();
+    draw_chip(); draw_hint();
+}
+// Slices run back to back while the frame has room: lines since VBlank start plus the
+// longest recent slice must stay under TL_LINE_BUDGET, which leaves the rest of the frame
+// for sound_tick and render_step (a frame is 228 lines, VBlank starts at line 160).
+#define TL_LINE_BUDGET 175
+static u8 s_tl_lines = 100;   // recent slice length in scanlines (decays by one per slice)
+static void local_emit(const char *b, int n)
+{
+    int st = 0;
+    for (int i = 0; i <= n; i++) {
+        if (i < n && b[i] != '\n') continue;
+        if (i < n) { pq_push(MB_ROLE_MODEL, MB_APPEND_LINE_END, (const u8 *)b + st, (u32)(i - st)); s_tl_open = 0; }
+        else if (i > st) { pq_push(MB_ROLE_MODEL, 0, (const u8 *)b + st, (u32)(i - st)); s_tl_open = 1; }
+        st = i + 1;
+    }
+}
+static void local_update(void)
+{
+    while (s_tl_run) {
+        char b[24];
+        u32 v0 = REG_VCOUNT;
+        int n = tl_step(b, sizeof b);
+        u32 d = (REG_VCOUNT + 228 - v0) % 228;
+        u32 decay = s_tl_lines ? s_tl_lines - 1u : 0u;
+        s_tl_lines = (u8)(d > decay ? d : decay);
+        if (n < 0 && n != TL_BUSY) { local_finish(false); return; }
+        if (n > 0) local_emit(b, n);
+        u32 since = (REG_VCOUNT + 228 - 160) % 228;
+        if (since + s_tl_lines > TL_LINE_BUDGET) return;
+    }
+}
+#endif
+
 static void send_message(void)
 {
     if (s_ren) { ren_finish(true); return; }
     flush_preedit();
     if (!s_in_len || s_busy) { sound_play(SND_BUZZ); draw_input(); return; }
+#if TL_PRESENT
+    if (g_local_model) { local_send(); return; }
+#endif
     int id = link_chat_send(s_in, s_in_len);
     if (id < 0) return;                              // offline queue full: keep the draft
     s_msg_id = id;
@@ -997,6 +1073,9 @@ void chat_update(void)
 {
     u16 hit = key_hit(), rep = key_repeat() | hit, held = key_held();
     // STOP: B held 30 frames while a turn runs (spec 8.9.2), OSK closed or input empty
+#if TL_PRESENT
+    if (s_tl_run && (held & KEY_B) && key_held_frames(KEY_B) >= STOP_HOLD_F && (!s_osk || !s_in_len)) { s_b_long = 1; local_finish(true); }
+#endif
     if (s_busy && (held & KEY_B) && key_held_frames(KEY_B) >= STOP_HOLD_F && !s_stop_sent && !s_ren && (!s_osk || !s_in_len)) {
         u8 p[5] = { (u8)s_turn, (u8)(s_turn >> 8), 0, 0, 0 };
         if (link_send(LBA_T_STOP, p, 5) == 0) { s_stop_sent = 1; s_res.stops_sent++; s_state = ST_STOPPING; s_b_long = 1; draw_chip(); }
@@ -1292,6 +1371,9 @@ void chat_on_packet(u8 type, const u8 *p, u16 len)
 void chat_net_update(void)
 {
     if (app_scene() != SCENE_CHAT) s_active = false;
+#if TL_PRESENT
+    local_update();
+#endif
     pq_drain();
     u32 sess = link_state() == LBA_ST_SESSION ? link_stats()->sessions : 0;
     if (sess && sess != s_last_session) {

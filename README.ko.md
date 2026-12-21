@@ -42,6 +42,7 @@ C로 작성한 GBA 네이티브 롬이 작은 데스크톱 앱 안의 mGBA(WebAs
 | 🎵 **휴대용 게임기 같은 소리** | DirectSound BGM(5성부, FIFO A + DMA), PSG 효과음, 움직이는 부팅 화면, 테마 5종. |
 | 🔐 **키는 데스크톱에만** | API 키는 OS 키체인에만 저장되고 가려진 채로 표시됩니다. 롬, 에뮬레이터, 로그 어디에도 가지 않습니다. |
 | 🕹️ **진짜 GBA에서 실행** | 롬을 플래시 카트에 넣고, 약 5천 원짜리 Raspberry Pi Pico 링크 어댑터로 PC에 연결합니다. 펌웨어는 릴리스마다 함께 배포됩니다([가이드](docs/real-hardware.ko.md), 실기 시험 진행 중). |
+| 🧠 **롬 안에 든 모델** | PC가 아예 없어도 됩니다. *This GBA* 아래 **stories260K**를 고르면 파라미터 26만 개짜리 이야기 모델이 GBA 자체의 16.8 MHz CPU에서 돕니다(정수 연산만 쓰는 Llama, 롬에 든 int8 가중치, 초당 약 2~3토큰). 이야기 첫머리를 쓰면 이어서 써 줍니다. 영어만, 그리고 어린아이 수준입니다. |
 | 🔄 **스스로 업데이트** | 앱이 GitHub Releases를 확인하고, 먼저 물어본 뒤, 프로젝트 키로 서명된 파일만 설치합니다. |
 
 ## 📦 다운로드
@@ -113,6 +114,7 @@ flowchart LR
 git clone --recursive https://github.com/202021042khj/llm-boy-advance.git
 cd llm-boy-advance
 
+./scripts/fetch-tinyllm.sh        # GBA 안에서 도는 이야기 모델 (~1 MB, 선택, SHA-256 고정)
 ./scripts/build-rom.sh            # GBA 롬      -> rom/llm-boy-advance.gba  (Docker의 devkitARM)
 ./scripts/build-wasm.sh           # mGBA 코어   -> app/public/mgba/         (Docker의 emsdk)
 # 일본어 사전(선택, 약 24MB): .github/workflows/release-please.yml 참고

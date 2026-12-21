@@ -18,7 +18,7 @@ done
 clean=0; for a in "${make_args[@]+"${make_args[@]}"}"; do [ "$a" = clean ] && clean=1; done
 
 if [ $clean = 0 ] && [ $skip = 0 ]; then
-  for tool in fontconv palgen strgen musgen; do
+  for tool in fontconv palgen strgen musgen tinyllm; do
     if [ ! -d "$repo/tools/$tool" ]; then echo "warning: tools/$tool not found - skipping" >&2; continue; fi
     echo "== node tools/$tool"
     (cd "$repo" && node "tools/$tool")

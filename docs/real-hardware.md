@@ -59,7 +59,7 @@ You need a GBA flash cart. Any of these work:
 | Cart type | How to load | Notes |
 |---|---|---|
 | **microSD flash carts**<br>(EverDrive GBA, EZ-Flash Omega / Omega DE, and similar) | Copy the `.gba` to the microSD card, insert it, pick the ROM in the cart's menu | The easiest option. Save type: **SRAM 32 KB**. Most carts detect it from the ROM's `SRAM_V` tag. If yours asks, choose SRAM. |
-| **Blank / reflashable carts**<br>("repro" boards with a flash chip and battery-backed SRAM) | Write the ROM with a cart flasher such as **GBxCart RW** or **Joey Jr** and the free **FlashGBX** app | The ROM is about 1.3 MB, so any 4 MB+ board fits. Pick a board with **SRAM** (battery) saves. Boards that only have FLASH or EEPROM saves will not keep settings and the offline queue. |
+| **Blank / reflashable carts**<br>("repro" boards with a flash chip and battery-backed SRAM) | Write the ROM with a cart flasher such as **GBxCart RW** or **Joey Jr** and the free **FlashGBX** app | The ROM is about 1.6 MB, so any 4 MB+ board fits. Pick a board with **SRAM** (battery) saves. Boards that only have FLASH or EEPROM saves will not keep settings and the offline queue. |
 
 What the SRAM holds: settings (language, theme, sound level) and messages queued while offline.
 Conversations themselves live on the desktop.
@@ -71,6 +71,10 @@ Conversations themselves live on the desktop.
 - After about 3 seconds without a partner, the boot screen shows
   *"link ○ no partner / Run inside the desktop app. / retrying…"*. Connect the adapter below to chat.
 - Japanese input works offline with kana only (no kanji conversion without the bridge).
+- **No PC needed for the story model.** Press START, then B to reach *Models*, pick
+  **stories260K** under *This GBA*, and type the start of a story (in English). The model runs on
+  the console itself at about 2–3 tokens per second; hold B to stop. This also works on a
+  Nintendo DS or DS Lite in its GBA slot.
 
 ## 5. Connect to the PC: Raspberry Pi Pico link adapter
 

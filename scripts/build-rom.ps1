@@ -31,7 +31,7 @@ $isClean = $makeArgs -contains "clean"
 # --- 1. host asset generation ------------------------------------------------
 if (-not $isClean -and -not $SkipAssets) {
     $node = Get-Command node -ErrorAction SilentlyContinue
-    foreach ($tool in @("fontconv", "palgen", "strgen", "musgen")) {
+    foreach ($tool in @("fontconv", "palgen", "strgen", "musgen", "tinyllm")) {
         $dir = Join-Path $repo "tools\$tool"
         if (-not (Test-Path $dir)) {
             Write-Warning "tools\$tool not found - skipping (rom/gen/ outputs of $tool will be missing)"
