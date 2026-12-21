@@ -95,3 +95,37 @@ $("#ws-clear").addEventListener("click", async () => {
   try { await invoke<string>("set_workspace", { path: null }); msg("Workspace cleared"); } catch (e) { msg(String(e)); }
   void refreshIme();
 });
+
+// ---------------------------------------------------------------- real GBA (USB link adapter)
+type UsbPort = { name: string; adapter: boolean };
+type UsbStatus = { port: string; attached: boolean; inSession: boolean; bytesIn: number; bytesOut: number; error: string | null } | null;
+
+async function refreshUsbPorts() {
+  const ports = await invoke<UsbPort[]>("usb_ports");
+  const sel = $<HTMLSelectElement>("#usb-port");
+  sel.innerHTML = ports.length
+    ? ports.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}${p.adapter ? " — LLM Boy Advance Link" : ""}</option>`).join("")
+    : `<option value="">no serial ports</option>`;
+}
+
+async function refreshUsbStatus() {
+  const s = await invoke<UsbStatus>("usb_status");
+  const el = $("#usb-status");
+  if (!s) { el.textContent = "emulator"; el.className = "muted"; return; }
+  if (s.inSession) { el.textContent = `GBA connected on ${s.port} (${s.bytesIn} B in, ${s.bytesOut} B out)`; el.className = "ok"; }
+  else if (s.attached) { el.textContent = `adapter on ${s.port}; waiting for the GBA (turn it on with the ROM running)`; el.className = ""; }
+  else { el.textContent = `${s.port}: ${s.error ?? "opening…"}`; el.className = "muted"; }
+}
+
+$("#usb-refresh").addEventListener("click", () => { void refreshUsbPorts(); });
+$("#usb-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const port = $<HTMLSelectElement>("#usb-port").value;
+  if (!port) { msg("No serial port selected"); return; }
+  try { await invoke("usb_connect", { port }); msg(`Using the GBA on ${port}`); } catch (err) { msg(String(err)); }
+  void refreshUsbStatus();
+});
+$("#usb-off").addEventListener("click", async () => { await invoke("usb_disconnect"); msg("Back to the emulator"); void refreshUsbStatus(); });
+void refreshUsbPorts();
+void refreshUsbStatus();
+setInterval(() => { void refreshUsbStatus(); }, 1000);

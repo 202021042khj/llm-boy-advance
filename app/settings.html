@@ -36,7 +36,14 @@
       <button type="submit">Set workspace</button> <button id="ws-clear" type="button">Clear</button>
     </form>
     <p>Current: <code id="ws-cur">…</code></p>
-    <h2>Japanese input</h2>
+    <h2>Real GBA (USB link adapter)</h2>
+    <p class="muted">Play on a console instead of the emulator, through a Raspberry Pi Pico link adapter (<code>docs/real-hardware.md</code>). While connected, the emulator's link is off.</p>
+    <form class="row" id="usb-form">
+      <select id="usb-port"></select>
+      <button id="usb-refresh" type="button">Refresh</button>
+      <button type="submit">Connect</button> <button id="usb-off" type="button">Use emulator</button>
+    </form>
+    <p>Status: <span id="usb-status">emulator</span></p>    <h2>Japanese input</h2>
     <p>Dictionary: <span id="ime-status">…</span>. Learned conversions stay on this computer (<code>ja_user_dict.tsv</code>).</p>
     <p><button id="ime-clear" type="button">Clear learned conversions</button></p>
     <p><input id="skk-path" placeholder="/path/to/SKK-JISYO (UTF-8)" size="40"> <button id="skk-import" type="button">Import SKK dictionary</button></p>

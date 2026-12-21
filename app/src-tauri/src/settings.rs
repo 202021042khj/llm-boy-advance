@@ -205,3 +205,36 @@ pub fn revoke_rule(window: WebviewWindow, link: State<'_, LinkState>, id: u16) -
     only(&window, "settings")?;
     Ok(link.engine.as_ref().ok_or("no engine")?.revoke_rule(id))
 }
+
+// ---------------------------------------------------------------- real GBA (USB link adapter)
+
+/// Serial ports, our adapters first.
+#[tauri::command]
+pub fn usb_ports(window: WebviewWindow) -> Result<serde_json::Value, String> {
+    only(&window, "settings")?;
+    let mut v = crate::link::usb::ports();
+    v.sort_by_key(|(_, ours)| !*ours);
+    Ok(serde_json::json!(v.into_iter().map(|(name, adapter)| serde_json::json!({ "name": name, "adapter": adapter })).collect::<Vec<_>>()))
+}
+
+#[tauri::command]
+pub fn usb_connect(window: WebviewWindow, link: State<'_, LinkState>, port: String) -> Result<(), String> {
+    only(&window, "settings")?;
+    if link.engine.is_none() { return Err("no chat engine (loopback backend)".into()); }
+    if port.is_empty() || port.len() > 128 { return Err("bad port name".into()); }
+    link.usb_start(port);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn usb_disconnect(window: WebviewWindow, link: State<'_, LinkState>) -> Result<(), String> {
+    only(&window, "settings")?;
+    link.usb_stop();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn usb_status(window: WebviewWindow, link: State<'_, LinkState>) -> Result<serde_json::Value, String> {
+    only(&window, "settings")?;
+    serde_json::to_value(link.usb_status()).map_err(|e| e.to_string())
+}
