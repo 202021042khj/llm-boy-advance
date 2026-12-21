@@ -121,8 +121,12 @@ pub fn hold_back(s: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The UI language is process-global and these tests change it; parallel test threads
+    // must not interleave (khangul_only_for_ko failed intermittently).
+    static LANG: std::sync::Mutex<()> = std::sync::Mutex::new(());
     #[test]
     fn steps() {
+        let _g = LANG.lock().unwrap_or_else(|e| e.into_inner());
         set_ui_lang(1);
         assert_eq!(substitute("ｶﾞｷﾞ"), "ガギ");                       // 4 NFKC + recomposition
         assert_eq!(substitute("①"), "1");
@@ -139,6 +143,7 @@ mod tests {
     }
     #[test]
     fn khangul_only_for_ko() {
+        let _g = LANG.lock().unwrap_or_else(|e| e.into_inner());
         // find an uncovered ideograph that has a kHangul reading in the table
         let t = tables();
         let (&cp, h) = t.han.iter().next().expect("kHangul rows");
