@@ -1,4 +1,4 @@
-# dev 에 쌓인 커밋(Conventional Commits: feat:, fix: ...)을 모아 '릴리스 PR'을 열어 둔다.
+# dev 에서 main 으로 합쳐진 커밋(Conventional Commits: feat:, fix: ...)을 모아 '릴리스 PR'을 열어 둔다.
 # 그 PR에는 다음 버전 번호, app/bridge 버전 올림, CHANGELOG.md(릴리스 노트)가 들어 있다.
 # 릴리스 PR을 승인해 합치면 v<버전> 태그와 GitHub Release가 만들어지고,
 # 아래 잡들이 macOS(.dmg, ad-hoc 서명)와 Windows(NSIS .exe, 서명 없음) 설치 파일을 빌드해 그 Release에 올린다.
@@ -6,7 +6,7 @@ name: release-please
 
 on:
   push:
-    branches: [dev]
+    branches: [main]
   # 이미 만든 태그의 설치 파일을 다시 만들 때(예: 빌드 실패 후)
   workflow_dispatch:
     inputs:
@@ -31,7 +31,7 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          target-branch: dev
+          target-branch: main
 
   # 플랫폼과 상관없는 자산을 한 번만 만든다: GBA 롬, mGBA WASM 코어, 일본어 사전.
   # (macOS 러너에는 Docker가 없어서 리눅스에서 만든다.)

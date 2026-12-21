@@ -1,11 +1,11 @@
-# PR과 dev 푸시마다 브리지 테스트(롬 C 코드 포함)와 프런트엔드 타입 검사를 돌린다.
+# PR과 dev/main 푸시마다 브리지 테스트(롬 C 코드 포함)와 프런트엔드 타입 검사를 돌린다.
 # 골든(mGBA)·T7(앱) 테스트는 화면/에뮬레이터가 필요해서 여기서는 돌리지 않는다.
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [dev]
+    branches: [dev, main]
 
 permissions:
   contents: read
