@@ -1,5 +1,7 @@
 # Running on real hardware
 
+**English** · [한국어](real-hardware.ko.md)
+
 LLM Boy Advance is a real GBA program, so the ROM runs on a Game Boy Advance, GBA SP, Game Boy
 Micro or Nintendo DS / DS Lite (GBA slot) from a flash cart. This page explains how to do that, and
 what works on a console today.
@@ -16,6 +18,7 @@ link cable). The DS and DS Lite have no link port, so there the ROM runs offline
 > the full chat protocol against a model of the adapter. Nobody has wired one to a real GBA yet,
 > so expect to report issues ([open one](https://github.com/202021042khj/llm-boy-advance/issues)).
 > Without the adapter, a console boots the ROM, plays the music and lets you explore the menus.
+
 ## 1. Get the ROM
 
 Download `LLM-Boy-Advance_<version>.gba` from
