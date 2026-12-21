@@ -8,9 +8,10 @@
 #include "link/link.h"
 #include "llm/tinyllm.h"
 
-// Cloud providers list many models (Gemini: 30+ chat models), so the list holds 40;
-// the tables live in EWRAM (~5 KB).
-#define MAX_ITEMS 40
+// Cloud providers list many models (Gemini 30+, OpenAI 20-30), so the list holds 80.
+// A row keeps only its own text; the provider label and address are shared in s_provs.
+// Tables live in EWRAM (~6 KB).
+#define MAX_ITEMS 80
 #define MAX_ROWS  (MAX_ITEMS * 2 + 2)
 #define ROW_H     17
 #define F_LOCAL   0x01
@@ -30,7 +31,16 @@
 #define LIST_H    (CARD_H - 4)
 #define FOOT_Y    (WY + 113)
 
-typedef struct ModelRow { u32 id; u8 flags; u8 runtime; char name[44]; char detail[24]; char ep[20]; char addr[24]; } ModelRow;
+typedef struct ModelRow { u32 id; u8 flags; u8 runtime; u8 prov; char name[41]; char detail[20]; } ModelRow;
+// Provider label ("Gemini", "oMLX:8000") and host:port, shared by its models. Entries are
+// added as items arrive and never removed; the last slot is the GBA's own model.
+#define MAX_PROVS 16
+#define PROV_GBA  (MAX_PROVS - 1)
+typedef struct Prov { char ep[20]; char addr[24]; } Prov;
+EWRAM_BSS static Prov s_provs[MAX_PROVS];
+static u8 s_nprovs;
+#define EP(m)   (s_provs[(m)->prov].ep)
+#define ADDR(m) (s_provs[(m)->prov].addr)
 // One extra slot after the bridge items: the offline model that runs on the GBA itself
 // (stories260K, rom/src/llm). It is listed first in LOCAL and needs no link.
 #define LOCAL_IDX MAX_ITEMS
@@ -51,7 +61,7 @@ enum { P_ONLINE = 0, P_OFFLINE = 1, P_NOKEY = 2 };
 typedef struct ViewRow { u8 kind, item, pstate, first; s16 y; } ViewRow;
 EWRAM_BSS static ViewRow s_rows[MAX_ROWS];
 static u8 s_nrows, s_top;      // s_top: first row drawn
-static s8 s_sel_row = -1;      // row index of s_cur (or -1)
+static s16 s_sel_row = -1;      // row index of s_cur (or -1)
 
 static void cpy(char *d, u32 cap, const u8 *s, u32 n)
 {
@@ -60,6 +70,16 @@ static void cpy(char *d, u32 cap, const u8 *s, u32 n)
     d[n] = 0;
 }
 static bool streq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
+// Slot of a provider, added when new. When the table is full the last free slot is
+// reused (a mislabelled header, never a crash); 15 distinct providers is far past normal.
+static u8 prov_slot(const Prov *pv)
+{
+    for (u8 i = 0; i < s_nprovs; i++)
+        if (streq(s_provs[i].ep, pv->ep) && streq(s_provs[i].addr, pv->addr)) return i;
+    u8 i = s_nprovs < PROV_GBA ? s_nprovs++ : PROV_GBA - 1;
+    s_provs[i] = *pv;
+    return i;
+}
 static u8 item_group(const ModelRow *m) { return (m->flags & F_CLOUD) && !(m->flags & F_LOCAL) ? 1 : 0; }
 static bool is_model(const ModelRow *m) { return (m->flags & F_ONLINE) && !(m->flags & F_NO_KEY); }
 
@@ -68,7 +88,7 @@ static u8 provider_state(const char *ep)
 {
     u8 st = P_OFFLINE;
     for (int i = 0; i < s_n; i++) {
-        if (!streq(s_items[i].ep, ep)) continue;
+        if (!streq(EP(&s_items[i]), ep)) continue;
         if (is_model(&s_items[i])) return P_ONLINE;
         if (s_items[i].flags & F_NO_KEY) st = P_NOKEY;
     }
@@ -85,7 +105,7 @@ static void build_rows(void)
         h->kind = R_HDR; h->item = LOCAL_IDX; h->pstate = P_ONLINE; h->first = 1; h->y = 0;
         ViewRow *r = &s_rows[s_nrows];
         r->kind = R_MODEL; r->item = LOCAL_IDX; r->pstate = P_ONLINE; r->first = 0; r->y = ROW_H;
-        if (s_cur == LOCAL_IDX) s_sel_row = (s8)s_nrows;
+        if (s_cur == LOCAL_IDX) s_sel_row = (s16)s_nrows;
         s_nrows++;
         y = 2 * ROW_H;
     }
@@ -94,19 +114,19 @@ static void build_rows(void)
         const ModelRow *m = &s_items[i];
         if (item_group(m) != s_group) continue;
         bool seen = false;
-        for (int j = 0; j < i; j++) if (item_group(&s_items[j]) == s_group && streq(s_items[j].ep, m->ep)) { seen = true; break; }
+        for (int j = 0; j < i; j++) if (item_group(&s_items[j]) == s_group && streq(EP(&s_items[j]), EP(m))) { seen = true; break; }
         if (seen) continue;
-        u8 ps = provider_state(m->ep);
+        u8 ps = provider_state(EP(m));
         ViewRow *h = &s_rows[s_nrows++];
         h->kind = R_HDR; h->item = (u8)i; h->pstate = ps; h->first = s_nrows == 1; h->y = (s16)y;
         y += ROW_H;
         if (ps != P_ONLINE) continue;
         for (int k = i; k < s_n && s_nrows < MAX_ROWS; k++) {
             const ModelRow *q = &s_items[k];
-            if (item_group(q) != s_group || !streq(q->ep, m->ep) || !is_model(q)) continue;
+            if (item_group(q) != s_group || !streq(EP(q), EP(m)) || !is_model(q)) continue;
             ViewRow *r = &s_rows[s_nrows];
             r->kind = R_MODEL; r->item = (u8)k; r->pstate = ps; r->first = 0; r->y = (s16)y;
-            if (k == s_cur) s_sel_row = (s8)s_nrows;
+            if (k == s_cur) s_sel_row = (s16)s_nrows;
             s_nrows++;
             y += ROW_H;
         }
@@ -148,8 +168,8 @@ static void draw_header(int i, int y)
     const ViewRow *v = &s_rows[i];
     const ModelRow *m = &s_items[v->item];
     char name[20]; const char *port;
-    split_ep(m->ep, name, sizeof name, &port);
-    const char *addr = m->addr[0] ? m->addr : port;
+    split_ep(EP(m), name, sizeof name, &port);
+    const char *addr = ADDR(m)[0] ? ADDR(m) : port;
     int x0 = WX + 5, w0 = WW - 10;
     if (v->pstate == P_ONLINE) {
         pk_rect(x0, y, w0, 14, PK_SHADE);
@@ -264,11 +284,11 @@ static void draw_footer(void)
         const ModelRow *m = &s_items[i];
         if (item_group(m) != other) continue;
         bool seen = false;
-        for (int j = 0; j < i; j++) if (streq(s_items[j].ep, m->ep)) { seen = true; break; }
+        for (int j = 0; j < i; j++) if (streq(EP(&s_items[j]), EP(m))) { seen = true; break; }
         if (seen) continue;
         char name[20]; const char *port;
-        split_ep(m->ep, name, sizeof name, &port);
-        u8 ps = provider_state(m->ep);
+        split_ep(EP(m), name, sizeof name, &port);
+        u8 ps = provider_state(EP(m));
         if (ps == P_NOKEY) nokey = true;
         int w = text_width(name, FONT_G7) + 6;
         if (x + w > limit) break;
@@ -325,8 +345,8 @@ void models_enter(void)
         static const char k_name[] = "stories260K", k_det[] = "story \302\267 260K", k_ep[] = "This GBA";
         cpy(m->name, sizeof m->name, (const u8 *)k_name, sizeof k_name - 1);
         cpy(m->detail, sizeof m->detail, (const u8 *)k_det, sizeof k_det - 1);
-        cpy(m->ep, sizeof m->ep, (const u8 *)k_ep, sizeof k_ep - 1);
-        m->addr[0] = 0; m->id = 0xFFFFFFFFu;
+        cpy(s_provs[PROV_GBA].ep, sizeof s_provs[0].ep, (const u8 *)k_ep, sizeof k_ep - 1);
+        s_provs[PROV_GBA].addr[0] = 0; m->prov = PROV_GBA; m->id = 0xFFFFFFFFu;
         m->flags = F_LOCAL | F_ONLINE | (g_local_model ? F_SEL : 0);
         if (g_local_model || !s_n) { s_cur = LOCAL_IDX; s_group = 0; }
     }
@@ -356,9 +376,11 @@ void models_on_packet(u8 type, const u8 *p, u16 len)
         u32 o = 14;
         u32 n = p[o]; if (o + 1 + n > len) return; cpy(m->name, sizeof m->name, p + o + 1, n); o += 1 + n;
         n = p[o]; if (o + 1 + n > len) return; cpy(m->detail, sizeof m->detail, p + o + 1, n); o += 1 + n;
-        n = p[o]; if (o + 1 + n > len) return; cpy(m->ep, sizeof m->ep, p + o + 1, n); o += 1 + n;
-        m->addr[0] = 0;   // optional trailing str8 (design pass 2): provider host:port
-        if (o < len) { n = p[o]; if (o + 1 + n <= len) cpy(m->addr, sizeof m->addr, p + o + 1, n); }
+        Prov pv;
+        n = p[o]; if (o + 1 + n > len) return; cpy(pv.ep, sizeof pv.ep, p + o + 1, n); o += 1 + n;
+        pv.addr[0] = 0;   // optional trailing str8 (design pass 2): provider host:port
+        if (o < len) { n = p[o]; if (o + 1 + n <= len) cpy(pv.addr, sizeof pv.addr, p + o + 1, n); }
+        m->prov = prov_slot(&pv);
         if (idx + 1 > s_n) s_n = (u8)(idx + 1);
         if ((m->flags & F_SEL) && !g_local_model) { s_cur = (u8)idx; follow_current(); }
         g_models_rx++;
@@ -391,7 +413,7 @@ static void move(int d)
     sound_play(SND_CURSOR);
     int old = s_sel_row, old_top = s_top;
     s_cur = s_rows[i].item;
-    s_sel_row = (s8)i;
+    s_sel_row = (s16)i;
     ensure_visible();
     if (s_top != old_top) { s_dirty = 1; return; }
     draw_row(old);
