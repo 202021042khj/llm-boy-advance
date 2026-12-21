@@ -1,8 +1,11 @@
 # Running on real hardware
 
 LLM Boy Advance is a real GBA program, so the ROM runs on a Game Boy Advance, GBA SP, Game Boy
-Micro or Nintendo DS (GBA slot) from a flash cart. This page explains how to do that, and what works
-on a console today.
+Micro or Nintendo DS / DS Lite (GBA slot) from a flash cart. This page explains how to do that, and
+what works on a console today.
+
+To **chat** the console also needs its link port: a GBA, GBA SP, or Game Boy Micro (Micro-size
+link cable). The DS and DS Lite have no link port, so there the ROM runs offline only.
 
 > [!IMPORTANT]
 > **Status: ready to try, not yet tested on a console.**
