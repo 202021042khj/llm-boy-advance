@@ -148,8 +148,13 @@ mod tests {
     fn khangul_only_for_ko() {
         // find an uncovered ideograph that has a kHangul reading in the table
         let t = tables();
-        let (&cp, h) = t.han.iter().next().expect("kHangul rows");
-        let c = char::from_u32(cp).unwrap();
+        // HashMap order is random per run: pick, deterministically, the lowest code point that is
+        // not already resolved by an earlier step (e.g. a compatibility ideograph whose NFKC form is
+        // a covered kanji), so the test really exercises step 6.
+        let mut cps: Vec<u32> = t.han.keys().copied().collect(); cps.sort();
+        let cp = cps.into_iter().find(|&cp| { let c = char::from_u32(cp).unwrap();
+            !covered(cp) && c.to_string().nfkc().collect::<String>() == c.to_string() }).expect("kHangul rows");
+        let (c, h) = (char::from_u32(cp).unwrap(), &t.han[&cp]);
         set_ui_lang(0); let ko = substitute(&c.to_string());
         set_ui_lang(2); let ja = substitute(&c.to_string());
         set_ui_lang(1);
