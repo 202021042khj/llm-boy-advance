@@ -191,11 +191,11 @@ jobs:
           v=${TAG#v}; p="LLM-Boy-Advance_${v}"
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
           # updater platform key -> file
-          declare -A files=( [darwin-aarch64]="${p}_aarch64.app.tar.gz" [darwin-x86_64]="${p}_x64.app.tar.gz"
+          declare -A asset=( [darwin-aarch64]="${p}_aarch64.app.tar.gz" [darwin-x86_64]="${p}_x64.app.tar.gz"
                              [windows-x86_64]="${p}_x64-setup.exe" [linux-x86_64]="${p}_amd64.AppImage" )
           plat='{}'
-          for k in "${!files[@]}"; do
-            f=${files[$k]}
+          for k in "${!asset[@]}"; do
+            f=${asset[$k]}
             if [ -f "$f.sig" ]; then
               plat=$(jq --arg k "$k" --arg s "$(cat "$f.sig")" --arg u "$url/$f" '. + {($k): {signature: $s, url: $u}}' <<<"$plat")
             fi
