@@ -119,6 +119,14 @@ pub fn guard_stream(inner: BoxStream<'static, Result<StreamEvent>>, cancel: Canc
     }).boxed()
 }
 
+/// Gemini also serves speech, image, music, transcription and robotics models through
+/// generateContent, so the method list alone lets them into a chat model list. They answer
+/// a text chat with an error or with no text; leave them out by name.
+pub fn gemini_chat_model(id: &str) -> bool {
+    const NOT_CHAT: &[&str] = &["tts", "image", "lyria", "nano-banana", "transcribe", "robotics", "computer-use", "embedding", "aqa", "veo", "imagen"];
+    !NOT_CHAT.iter().any(|k| id.contains(k))
+}
+
 pub fn parse_models(style: ApiStyle, v: &Value) -> Vec<ModelInfo> {
     let mut out = Vec::new();
     match style {
@@ -128,7 +136,8 @@ pub fn parse_models(style: ApiStyle, v: &Value) -> Vec<ModelInfo> {
         },
         ApiStyle::Gemini => for m in v["models"].as_array().into_iter().flatten() {
             let ok = m["supportedGenerationMethods"].as_array().map(|a| a.iter().any(|x| x == "generateContent")).unwrap_or(false);
-            if ok { out.push(ModelInfo { id: m["name"].as_str().unwrap_or("").trim_start_matches("models/").into(), ctx: m["inputTokenLimit"].as_u64().map(|x| x as u32), size: None }); }
+            let id = m["name"].as_str().unwrap_or("").trim_start_matches("models/");
+            if ok && gemini_chat_model(id) { out.push(ModelInfo { id: m["name"].as_str().unwrap_or("").trim_start_matches("models/").into(), ctx: m["inputTokenLimit"].as_u64().map(|x| x as u32), size: None }); }
         },
         _ => for m in v["data"].as_array().into_iter().flatten() {
             out.push(ModelInfo { id: m["id"].as_str().unwrap_or("").into(), ctx: m["max_model_len"].as_u64().or(m["context_length"].as_u64()).map(|x| x as u32), size: None });
@@ -151,4 +160,18 @@ impl ChatProvider for HttpProvider {
     fn id(&self) -> &str { &self.id }
     async fn list_models(&self) -> Result<Vec<ModelInfo>> { HttpProvider::list_models(self).await }
     async fn stream(&self, req: ChatRequest, cancel: CancellationToken) -> Result<BoxStream<'static, Result<StreamEvent>>> { HttpProvider::stream(self, req, cancel).await }
+}
+
+#[cfg(test)]
+mod gemini_list_tests {
+    use super::*;
+    #[test]
+    fn non_chat_gemini_models_are_hidden() {
+        let names = ["gemini-3.5-flash", "gemini-flash-latest", "gemma-4-31b-it", "gemini-3.1-pro-preview-customtools",
+            "gemini-2.5-flash-preview-tts", "gemini-3-pro-image", "nano-banana-pro-preview", "lyria-4",
+            "gemini-3.5-transcribe", "gemini-robotics-er-2-preview", "gemini-2.5-computer-use-preview-10-2025"];
+        let v = serde_json::json!({"models": names.iter().map(|n| serde_json::json!({"name": format!("models/{n}"), "supportedGenerationMethods": ["generateContent"]})).collect::<Vec<_>>()});
+        let ids: Vec<String> = parse_models(ApiStyle::Gemini, &v).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["gemini-3.5-flash", "gemini-flash-latest", "gemma-4-31b-it", "gemini-3.1-pro-preview-customtools"]);
+    }
 }
