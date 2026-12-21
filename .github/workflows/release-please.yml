@@ -1,7 +1,8 @@
 # dev 에서 main 으로 합쳐진 커밋(Conventional Commits: feat:, fix: ...)을 모아 '릴리스 PR'을 열어 둔다.
 # 그 PR에는 다음 버전 번호, app/bridge 버전 올림, CHANGELOG.md(릴리스 노트)가 들어 있다.
 # 릴리스 PR을 승인해 합치면 v<버전> 태그와 GitHub Release가 만들어지고,
-# 아래 잡들이 macOS(.dmg, ad-hoc 서명)와 Windows(NSIS .exe, 서명 없음) 설치 파일을 빌드해 그 Release에 올린다.
+# 아래 잡들이 macOS(Apple Silicon/Intel .dmg, ad-hoc 서명), Windows(NSIS .exe, 서명 없음), Linux(AppImage/.deb)
+# 설치 파일과 자동 업데이트 파일을 빌드해 그 Release에 올리고, SHA256SUMS.txt와 latest.json을 만든다.
 name: release-please
 
 on:
@@ -93,19 +94,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest      # Apple Silicon
-            name: macos
-            # ad-hoc 서명("-"): 개발자 인증서 없이 서명만 붙인다. 공증(notarization)은 없음.
-            args: --bundles app,dmg --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
-          - os: windows-latest
-            name: windows
-            # 코드 서명 없음(SmartScreen 경고가 뜬다).
-            args: --bundles nsis
+          # macOS: ad-hoc 서명("-") — 개발자 인증서 없이 서명만 붙인다. 공증(notarization)은 없음.
+          - { os: macos-latest, name: macos, arch: aarch64, target: aarch64-apple-darwin, bundles: "app,dmg" }
+          - { os: macos-latest, name: macos, arch: x64, target: x86_64-apple-darwin, bundles: "app,dmg" }
+          # Windows: 코드 서명 없음(SmartScreen 경고가 뜬다).
+          - { os: windows-latest, name: windows, arch: x64, target: x86_64-pc-windows-msvc, bundles: nsis }
+          # Linux: glibc 호환 범위를 넓히려고 오래된 22.04에서 빌드한다.
+          - { os: ubuntu-22.04, name: linux, arch: amd64, target: x86_64-unknown-linux-gnu, bundles: "appimage,deb" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
+      # 업데이트 파일 서명 키(Tauri updater, OS 코드 서명과 무관). 없으면 업데이트 파일 없이 설치 파일만 만든다.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -114,6 +117,11 @@ jobs:
         with:
           name: release-assets
           path: .
+      - name: Linux build deps
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev libssl-dev
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -121,9 +129,12 @@ jobs:
         with:
           version: 12
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
+          key: ${{ matrix.target }}
 
       - name: Install frontend deps
         working-directory: app
@@ -132,17 +143,72 @@ jobs:
       - name: Build installer
         working-directory: app
         shell: bash
-        run: pnpm tauri build ${{ matrix.args }}
+        run: |
+          set -euo pipefail
+          cfg='{"bundle":{"macOS":{"signingIdentity":"-"}'
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then cfg="$cfg,\"createUpdaterArtifacts\":true"; else echo "::warning::TAURI_SIGNING_PRIVATE_KEY not set: no update files"; fi
+          cfg="$cfg}}"
+          pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "$cfg"
 
       - name: Upload to the GitHub Release
         shell: bash
         run: |
           set -euo pipefail
-          b=app/src-tauri/target/release/bundle
-          if [ "${{ matrix.name }}" = macos ]; then src=("$b"/dmg/*.dmg); else src=("$b"/nsis/*-setup.exe); fi
-          # Tauri names files after productName ("LLM Boy Advance_…"); give the release
-          # assets names without spaces.
+          shopt -s nullglob
+          b=app/src-tauri/target/${{ matrix.target }}/release/bundle
+          v=${TAG#v}; p="LLM-Boy-Advance_${v}_${{ matrix.arch }}"
           mkdir -p out
-          for f in "${src[@]}"; do n=$(basename "$f"); cp "$f" "out/${n// /-}"; done
+          # put <src> as <dst>, and its updater signature (<src>.sig) as <dst>.sig when there is one
+          put() { cp "$1" "out/$2"; if [ -f "$1.sig" ]; then cp "$1.sig" "out/$2.sig"; fi; }
+          case "${{ matrix.name }}" in
+            macos)   for f in "$b"/dmg/*.dmg; do put "$f" "$p.dmg"; done
+                     for f in "$b"/macos/*.app.tar.gz; do put "$f" "$p.app.tar.gz"; done ;;
+            windows) for f in "$b"/nsis/*-setup.exe; do put "$f" "$p-setup.exe"; done ;;
+            linux)   for f in "$b"/appimage/*.AppImage; do put "$f" "$p.AppImage"; done
+                     for f in "$b"/deb/*.deb; do put "$f" "$p.deb"; done ;;
+          esac
           ls -l out
           gh release upload "$TAG" out/* --clobber
+
+  # 모든 설치 파일이 올라간 뒤: 체크섬(SHA256SUMS.txt)과 앱 자동 업데이트 목록(latest.json).
+  finalize:
+    needs: [release-please, bundle]
+    if: always() && needs.bundle.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: SHA256SUMS.txt and latest.json
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir rel && cd rel
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern 'LLM-Boy-Advance_*'
+          rm -f ./*.sig.sig
+          sha256sum $(ls | grep -v '\.sig$') > ../SHA256SUMS.txt
+          cat ../SHA256SUMS.txt
+          v=${TAG#v}; p="LLM-Boy-Advance_${v}"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          # updater platform key -> file
+          declare -A files=( [darwin-aarch64]="${p}_aarch64.app.tar.gz" [darwin-x86_64]="${p}_x64.app.tar.gz"
+                             [windows-x86_64]="${p}_x64-setup.exe" [linux-x86_64]="${p}_amd64.AppImage" )
+          plat='{}'
+          for k in "${!files[@]}"; do
+            f=${files[$k]}
+            if [ -f "$f.sig" ]; then
+              plat=$(jq --arg k "$k" --arg s "$(cat "$f.sig")" --arg u "$url/$f" '. + {($k): {signature: $s, url: $u}}' <<<"$plat")
+            fi
+          done
+          cd ..
+          files=(SHA256SUMS.txt)
+          if [ "$plat" != '{}' ]; then
+            notes=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body)
+            jq -n --arg v "$v" --arg n "$notes" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$plat" \
+              '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > latest.json
+            cat latest.json
+            files+=(latest.json)
+          else
+            echo "::warning::no updater signatures (.sig): latest.json not published"
+          fi
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" "${files[@]}" --clobber

@@ -56,6 +56,16 @@
     },
     "copyright": "LLM Boy Advance contributors. Third-party notices: NOTICE",
     "category": "DeveloperTool",
-    "shortDescription": "Desktop bridge and emulator for the LLM Boy Advance ROM"
+    "shortDescription": "Desktop bridge and emulator for the LLM Boy Advance ROM",
+    "createUpdaterArtifacts": false
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/202021042khj/llm-boy-advance/releases/latest/download/latest.json"
+      ],
+      "windows": { "installMode": "passive" }
+    }
   }
 }
