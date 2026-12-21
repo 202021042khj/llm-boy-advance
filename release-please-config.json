@@ -13,7 +13,10 @@
         { "type": "json", "path": "app/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "app/src-tauri/tauri.conf.json", "jsonpath": "$.version" },
         { "type": "toml", "path": "app/src-tauri/Cargo.toml", "jsonpath": "$.package.version" },
-        { "type": "toml", "path": "bridge/Cargo.toml", "jsonpath": "$.package.version" }
+        { "type": "toml", "path": "bridge/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "app/src-tauri/Cargo.lock", "jsonpath": "$.package[?(@.name=='llm-boy-advance')].version" },
+        { "type": "toml", "path": "app/src-tauri/Cargo.lock", "jsonpath": "$.package[?(@.name=='lba-bridge')].version" },
+        { "type": "toml", "path": "bridge/Cargo.lock", "jsonpath": "$.package[?(@.name=='lba-bridge')].version" }
       ]
     }
   }

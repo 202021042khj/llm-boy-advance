@@ -25,7 +25,9 @@ node_modules/
 # local tools and downloads (devkitPro runs in Docker, mGBA binaries live here).
 # tools/fontconv, tools/palgen, tools/strgen and other tool sources are committed.
 /tools/mgba-*/
-/tools/downloads/
+/tools/downloads/*
+# stories260K + tok512 (MIT, ~1 MB, NOTICE §9): committed so every PC builds the same ROM.
+!/tools/downloads/tinyllm/
 /tools/galmuri-src/
 
 # test outputs
