@@ -199,7 +199,7 @@ pub async fn run_turn(cfg: RunCfg, mut history: Vec<Message>, sess: Arc<Mutex<Ag
             Ok(r) => r,
             Err(e) => {
                 // a local server that rejects `tools` → retry this step with the text protocol
-                if !text_mode && mode != Mode::Chat && matches!(&e, ProviderError::Http(crate::providers::errors::ErrorClass::ToolsUnsupported, _)) {
+                if !text_mode && mode != Mode::Chat && matches!(&e, ProviderError::Http(crate::providers::errors::ErrorClass::ToolsUnsupported, _, _)) {
                     text_mode = true; cx.step -= 1; cx.send(AgentEvent::Toast("Model has no tool support: using text tools".into())); cx.send(AgentEvent::UseTextTools(cfg.model.clone())); continue;
                 }
                 if cx.ctl.cancel.is_cancelled() { reason = EndReason::Stopped; } else { cx.send(AgentEvent::Error(e)); reason = EndReason::Error; }

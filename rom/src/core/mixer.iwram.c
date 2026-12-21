@@ -1,6 +1,6 @@
 // LLM Boy Advance - DirectSound sample mixer (ARM, IWRAM). See core/sound.h for the design.
 // Cost per frame ~ voices x MUS_MIX_N x ~12 cycles + a clip pass; measured with TM2 around
-// sound_tick (docs/sound/directsound-report.md). Runs in the main loop with IRQs enabled,
+// sound_tick (docs/sound/directsound-report.md). Runs at the end of the VBlank IRQ, nested with IRQs enabled,
 // so the SIO ISR (20 us/word) preempts it at any time.
 #include "core/mixer.h"
 

@@ -44,7 +44,7 @@ pub async fn send_with_retry(rb: reqwest::RequestBuilder) -> Result<reqwest::Res
             Ok(r) => {
                 let st = r.status().as_u16();
                 let body = r.text().await.unwrap_or_default();
-                return Err(match classify(st, &body) { ErrorClass::Auth => ProviderError::Auth, ErrorClass::Rate => ProviderError::Rate, c => ProviderError::Http(c, st) });
+                return Err(match classify(st, &body) { ErrorClass::Auth => ProviderError::Auth, ErrorClass::Rate => ProviderError::Rate, c => ProviderError::Http(c, st, super::errors::body_message(&body)) });
             }
             Err(e) if e.is_connect() && attempt < 3 => tokio::time::sleep(delay).await,
             Err(e) if e.is_timeout() => return Err(ProviderError::Timeout),

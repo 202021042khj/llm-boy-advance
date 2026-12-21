@@ -9,7 +9,7 @@ BGM을 PSG 칩튠에서 DirectSound 샘플 편곡으로 바꾼 작업의 예산,
 | 출력 | DirectSound A, FIFO A, 8비트, 좌우, 100% (SOUNDCNT_H 0x0306) |
 | 샘플 클럭 | TM0, 주기 1,596사이클 → **10,512Hz**, 프레임당 176샘플 (176 × 1,596 = 280,896 = 1프레임) |
 | FIFO 공급 | DMA1, 반복·FIFO 타이밍·32비트. 더블 버퍼 176B × 2를 VBlank ISR이 2프레임마다 처음부터 다시 시작 |
-| 보이스 | 샘플 5개 (메인 루프 `sound_tick`에서 IRQ를 켠 채로 믹싱, 링크 ISR을 막지 않음) |
+| 보이스 | 샘플 5개. 믹싱은 VBlank IRQ 끝에서 `sound_isr` → `sound_tick` (2026-12: 메인 루프에서 옮김). `core/irq_nest.s`로 System 모드로 바꿔 IRQ를 켠 채 돌리므로 SIO/TM3 ISR이 언제든 끼어듦. 메인 루프가 프레임을 넘겨도(GBA 안 모델) 템포 유지 |
 | 악기 | 오리지널 합성 샘플 8개 29,742B (`tools/musgen/samples.js`) |
 | PSG | ch4 드럼(메인)·셰이커(대기), 효과음 전부. ch1–3은 BGM이 쓰지 않음 |
 | 타이머/DMA | TM0 + DMA1 = DirectSound, TM1 예비, TM2 = 사이클 측정 자유 카운터, TM3 = SI 재시도 |

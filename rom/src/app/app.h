@@ -128,6 +128,7 @@ bool chatlog_empty(void);
 void models_enter(void);
 void models_update(void);
 void models_on_packet(u8 type, const u8 *p, u16 len);
+extern u8 g_local_model;         // 1: chat runs the on-GBA model (rom/src/llm), no link needed
 void chat_on_packet(u8 type, const u8 *p, u16 len);
 void chat_net_update(void);      // every frame, all scenes: drains pending log text, B-hold STOP
 void chat_publish(void);         // result struct for LBA_STATUS (every frame)

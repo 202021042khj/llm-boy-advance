@@ -40,14 +40,43 @@ impl Decoder for GeminiDecoder {
     fn on_end(&mut self) -> Vec<StreamEvent> { vec![StreamEvent::Done(self.stop.take().unwrap_or(StopReason::EndTurn))] }
 }
 
+/// Every current Gemini model thinks, aliases included (gemini-flash-latest, gemini-pro-latest
+/// point at thinking models). Only the older generations and Gemma reject thinkingConfig.
+fn thinks(model: &str) -> bool {
+    let m = model.trim_start_matches("models/");
+    !(m.starts_with("gemini-1") || m.starts_with("gemini-2.0") || m.starts_with("gemma"))
+}
+
 pub fn build_body(req: &ChatRequest) -> Value {
     let contents = super::wire::gemini_contents(&req.messages);
     let mut b = json!({"contents": contents, "generationConfig": {"maxOutputTokens": req.max_tokens.unwrap_or(4096)}});
     if let Some(t) = req.temperature { b["generationConfig"]["temperature"] = json!(t); }
+    // Thinking models (2.5, 3) think before the first visible token and send nothing
+    // meanwhile; streaming the thought summaries keeps the first-token / stall timeouts
+    // from cutting them off and shows the thinking on the GBA like other providers.
+    if thinks(&req.model) { b["generationConfig"]["thinkingConfig"] = json!({"includeThoughts": true}); }
     if let Some(s) = &req.system { b["systemInstruction"] = json!({"parts":[{"text": s}]}); }
     if !req.tools.is_empty() {
         b["tools"] = json!([{"functionDeclarations": req.tools.iter().map(|t| json!({"name": t.name, "description": t.description, "parameters": super::wire::gemini_schema(&t.parameters)})).collect::<Vec<_>>()}]);
     }
     if !req.stop.is_empty() { b["generationConfig"]["stopSequences"] = json!(req.stop); }
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn thinking_models_stream_thoughts() {
+        let mut r = ChatRequest { model: "gemini-2.5-flash".into(), ..Default::default() };
+        assert_eq!(build_body(&r)["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        r.model = "gemini-3-pro-preview".into();
+        assert_eq!(build_body(&r)["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        r.model = "gemini-flash-latest".into();
+        assert_eq!(build_body(&r)["generationConfig"]["thinkingConfig"]["includeThoughts"], true);
+        r.model = "gemma-3-27b-it".into();
+        assert!(build_body(&r)["generationConfig"].get("thinkingConfig").is_none());
+        r.model = "gemini-2.0-flash".into();
+        assert!(build_body(&r)["generationConfig"].get("thinkingConfig").is_none());
+    }
 }

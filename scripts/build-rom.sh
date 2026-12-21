@@ -18,7 +18,7 @@ done
 clean=0; for a in "${make_args[@]+"${make_args[@]}"}"; do [ "$a" = clean ] && clean=1; done
 
 if [ $clean = 0 ] && [ $skip = 0 ]; then
-  for tool in fontconv palgen strgen musgen; do
+  for tool in fontconv palgen strgen musgen tinyllm; do
     if [ ! -d "$repo/tools/$tool" ]; then echo "warning: tools/$tool not found - skipping" >&2; continue; fi
     echo "== node tools/$tool"
     (cd "$repo" && node "tools/$tool")
@@ -38,5 +38,11 @@ fi
 
 if [ $clean = 0 ]; then
   name=llm-boy-advance.gba; [ $test = 1 ] && name=llm-boy-advance-test.gba
+  # EWRAM 0x0203F000.. holds the fixed-address result structs (ui/linktest.c, ui/chat.c):
+  # static EWRAM data must end below it, or they overwrite each other every frame.
+  end=$(awk '/__sbss_end__ = ABSOLUTE/{print $1}' "$repo/rom/${name%.gba}.map")
+  if [ -n "$end" ] && [ $((end)) -ge $((0x0203F000)) ]; then
+    echo "error: EWRAM data ends at $end, past the result structs at 0x0203F000" >&2; exit 1
+  fi
   ls -l "$repo/rom/$name" | awk '{print $NF, $5" bytes"}'
 fi

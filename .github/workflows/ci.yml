@@ -54,6 +54,17 @@ jobs:
         run: cargo test --release
 
   # USB link adapter firmware: host tests (core + PIO program in an interpreter) and the .uf2 build.
+  # On-GBA story model (rom/src/llm): integer engine vs the float reference, on the host.
+  tinyllm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Engine check
+        run: ./scripts/test-tinyllm.sh
+
   pico-firmware:
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -55,7 +55,7 @@ impl super::ChatProvider for MockProvider {
     async fn stream(&self, req: ChatRequest, _cancel: CancellationToken) -> Result<BoxStream<'static, Result<StreamEvent>>> {
         if let Some(f) = self.fail { return Err(f()); }
         if self.no_tools && !req.tools.is_empty() {
-            return Err(super::errors::ProviderError::Http(super::errors::ErrorClass::ToolsUnsupported, 400));
+            return Err(super::errors::ProviderError::Http(super::errors::ErrorClass::ToolsUnsupported, 400, "mock: tools unsupported".into()));
         }
         self.seen.lock().unwrap().push(req);
         let d = self.delay;

@@ -1,5 +1,6 @@
 // Sound: PSG effects + BGM (PSG drums + DirectSound sample voices), see sound.h. Effects and
-// the sequencer are frame-stepped from sound_tick() (main loop, once per VBlank). PSG register
+// the sequencer are frame-stepped from sound_tick() (end of the VBlank IRQ via sound_isr,
+// nested so the link IRQs still preempt it; the host build calls it directly). PSG register
 // writes happen only on note boundaries. The sample voices are mixed once per frame by
 // sound_mix (core/mixer.iwram.c) into the half of g_ds_buf that DMA1 plays next frame.
 //
@@ -281,7 +282,7 @@ static void bgm_step(u32 ci)
     }
 }
 
-void sound_bgm(u8 song)
+static void snd_bgm_impl(u8 song)
 {
     if (s_level == 0 || s_level == 0xFF || song >= BGM_COUNT) song = 0;
     if (song == s_song) return;
@@ -296,7 +297,7 @@ void sound_bgm(u8 song)
     }
 }
 
-void sound_set_level(u8 level)
+static void snd_set_level_impl(u8 level)
 {
     if (level == s_level) return;
     s_level = level;
@@ -332,7 +333,7 @@ static bool pub(bool r)
     return r;
 }
 #define SUPPRESS() do { s_st.suppressed++; return pub(false); } while (0)
-bool sound_play(u8 id)
+static bool snd_play_impl(u8 id)
 {
     if (id == 0 || id >= SND_COUNT || s_level == 0 || s_level == 0xFF) SUPPRESS();
     const Ev *e = &k_ev[id];
@@ -348,7 +349,39 @@ bool sound_play(u8 id)
     return pub(true);
 }
 
-void sound_approval_repeat(bool arm) { s_appr_arm = arm; s_appr_at = s_now + SND_APPR_REPEAT_F; }
+// ---- main loop <-> VBlank IRQ ---------------------------------------------------------------
+// sound_tick runs at the end of the VBlank IRQ (sound_isr, core/irq.iwram.c). The calls below
+// come from the main loop and change the same state, so they hold s_lock; a VBlank that
+// arrives meanwhile leaves its tick pending and the unlock runs it, still well before the
+// next VBlank (DMA1 is then playing the other half).
+static volatile u8 s_lock, s_pending;
+static void snd_tick_timed(void)
+{
+#ifndef LBA_HOST_TEXT
+    u16 t0 = *(volatile u16 *)0x04000108;    // TM2, free-running CPU clock
+    sound_tick();
+    sound_note_cycles((u16)(*(volatile u16 *)0x04000108 - t0));
+#else
+    sound_tick();
+#endif
+}
+static void snd_lock(void) { s_lock++; }
+static void snd_unlock(void)
+{
+    if (--s_lock) return;
+    while (s_pending) { s_pending = 0; s_lock = 1; snd_tick_timed(); s_lock = 0; }
+}
+void sound_isr(void)
+{
+    if (s_lock) { s_pending = 1; return; }
+    s_lock = 1;
+    snd_tick_timed();
+    s_lock = 0;
+}
+bool sound_play(u8 id) { snd_lock(); bool r = snd_play_impl(id); snd_unlock(); return r; }
+void sound_bgm(u8 song) { snd_lock(); snd_bgm_impl(song); snd_unlock(); }
+void sound_set_level(u8 level) { snd_lock(); snd_set_level_impl(level); snd_unlock(); }
+void sound_approval_repeat(bool arm) { snd_lock(); s_appr_arm = arm; s_appr_at = s_now + SND_APPR_REPEAT_F; snd_unlock(); }
 
 void sound_tick(void)
 {
@@ -360,7 +393,7 @@ void sound_tick(void)
         ch_start(c, ch, c->idx + 1u);
     }
     if (s_song) for (u32 ci = 0; ci < MUS_NCH; ci++) bgm_step(ci);
-    if (s_appr_arm && s_now >= s_appr_at) { s_appr_arm = 0; sound_play(SND_APPROVAL); }
+    if (s_appr_arm && s_now >= s_appr_at) { s_appr_arm = 0; snd_play_impl(SND_APPROVAL); }
     // DirectSound: mix into the half that DMA1 starts playing at the next VBlank
     s8 *out = 0;
     if (g_ds_on) {
@@ -391,4 +424,4 @@ void sound_note_cycles(u32 cycles)
     if (cycles > s_st.tick_max) { s_st.tick_max = (u16)cycles; pub(true); }
     if (g_ds_on) { s_st.tick_sum += cycles; s_st.tick_n++; }   // average over frames with the BGM playing
 }
-void sound_reset_cycles(void) { s_st.tick_max = 0; s_st.tick_sum = 0; s_st.tick_n = 0; s_st.mix_max = 0; pub(true); }
+void sound_reset_cycles(void) { snd_lock(); s_st.tick_max = 0; s_st.tick_sum = 0; s_st.tick_n = 0; s_st.mix_max = 0; pub(true); snd_unlock(); }

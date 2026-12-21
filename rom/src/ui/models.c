@@ -6,9 +6,12 @@
 // with the other group's providers and a SCAN (START) button.
 #include "app/app.h"
 #include "link/link.h"
+#include "llm/tinyllm.h"
 
-#define MAX_ITEMS 16
-#define MAX_ROWS  (MAX_ITEMS * 2)
+// Cloud providers list many models (Gemini: 30+ chat models), so the list holds 40;
+// the tables live in EWRAM (~5 KB).
+#define MAX_ITEMS 40
+#define MAX_ROWS  (MAX_ITEMS * 2 + 2)
 #define ROW_H     17
 #define F_LOCAL   0x01
 #define F_CLOUD   0x02
@@ -28,7 +31,11 @@
 #define FOOT_Y    (WY + 113)
 
 typedef struct ModelRow { u32 id; u8 flags; u8 runtime; char name[44]; char detail[24]; char ep[20]; char addr[24]; } ModelRow;
-static ModelRow s_items[MAX_ITEMS];
+// One extra slot after the bridge items: the offline model that runs on the GBA itself
+// (stories260K, rom/src/llm). It is listed first in LOCAL and needs no link.
+#define LOCAL_IDX MAX_ITEMS
+EWRAM_BSS static ModelRow s_items[MAX_ITEMS + 1];
+u8 g_local_model;
 static u8 s_n, s_total, s_cur, s_scanning, s_dirty, s_retry;
 static u16 s_gen;
 static u32 s_req_frame, s_sel_frame;
@@ -42,7 +49,7 @@ u32 g_models_rx, g_model_selected;
 enum { R_HDR = 0, R_MODEL = 1 };
 enum { P_ONLINE = 0, P_OFFLINE = 1, P_NOKEY = 2 };
 typedef struct ViewRow { u8 kind, item, pstate, first; s16 y; } ViewRow;
-static ViewRow s_rows[MAX_ROWS];
+EWRAM_BSS static ViewRow s_rows[MAX_ROWS];
 static u8 s_nrows, s_top;      // s_top: first row drawn
 static s8 s_sel_row = -1;      // row index of s_cur (or -1)
 
@@ -72,6 +79,17 @@ static void build_rows(void)
 {
     s_nrows = 0; s_sel_row = -1;
     int y = 0;
+#if TL_PRESENT
+    if (s_group == 0) {
+        ViewRow *h = &s_rows[s_nrows++];
+        h->kind = R_HDR; h->item = LOCAL_IDX; h->pstate = P_ONLINE; h->first = 1; h->y = 0;
+        ViewRow *r = &s_rows[s_nrows];
+        r->kind = R_MODEL; r->item = LOCAL_IDX; r->pstate = P_ONLINE; r->first = 0; r->y = ROW_H;
+        if (s_cur == LOCAL_IDX) s_sel_row = (s8)s_nrows;
+        s_nrows++;
+        y = 2 * ROW_H;
+    }
+#endif
     for (int i = 0; i < s_n && s_nrows < MAX_ROWS; i++) {
         const ModelRow *m = &s_items[i];
         if (item_group(m) != s_group) continue;
@@ -163,7 +181,8 @@ static void draw_header(int i, int y)
 static void draw_model(int i, int y)
 {
     const ModelRow *m = &s_items[s_rows[i].item];
-    bool sel = i == s_sel_row, cur = m->flags & F_SEL;
+    bool sel = i == s_sel_row;
+    bool cur = s_rows[i].item == LOCAL_IDX ? g_local_model : (m->flags & F_SEL) && !g_local_model;
     int x0 = WX + 6, w0 = WW - 12;
     pk_rect(x0, y - 1, w0, 16, PK_FACE);
     if (sel) {
@@ -199,7 +218,8 @@ static void draw_list(void)
     pk_bevel(WX, CARD_Y, WW, CARD_H, false);
     TextStyle ink = { FONT_G9, PK_INK, 0, 0 };
     const char *t = 0;
-    if (link_state() != LBA_ST_SESSION && !s_n) t = "No link to the desktop app. Start LLM Boy Advance on the PC and connect.";
+    if (s_nrows) t = 0;
+    else if (link_state() != LBA_ST_SESSION && !s_n) t = "No link to the desktop app. Start LLM Boy Advance on the PC and connect.";
     else if (!s_n) t = s_scanning ? "Scanning\342\200\246" : S(STR_MODELS_EMPTY);
     if (t) {
         u32 n = 0; while (t[n]) n++;
@@ -299,6 +319,18 @@ void models_enter(void)
     oam_shadow_reset();
     ui_clear_fixed();
     s_msg = 0; s_retry = 0; s_group_set = 0; s_top = 0;
+#if TL_PRESENT
+    {
+        ModelRow *m = &s_items[LOCAL_IDX];
+        static const char k_name[] = "stories260K", k_det[] = "story \302\267 260K", k_ep[] = "This GBA";
+        cpy(m->name, sizeof m->name, (const u8 *)k_name, sizeof k_name - 1);
+        cpy(m->detail, sizeof m->detail, (const u8 *)k_det, sizeof k_det - 1);
+        cpy(m->ep, sizeof m->ep, (const u8 *)k_ep, sizeof k_ep - 1);
+        m->addr[0] = 0; m->id = 0xFFFFFFFFu;
+        m->flags = F_LOCAL | F_ONLINE | (g_local_model ? F_SEL : 0);
+        if (g_local_model || !s_n) { s_cur = LOCAL_IDX; s_group = 0; }
+    }
+#endif
     s_was_session = link_state() == LBA_ST_SESSION;
     if (s_was_session) request();
     app_send_focus(7, 1);
@@ -328,20 +360,21 @@ void models_on_packet(u8 type, const u8 *p, u16 len)
         m->addr[0] = 0;   // optional trailing str8 (design pass 2): provider host:port
         if (o < len) { n = p[o]; if (o + 1 + n <= len) cpy(m->addr, sizeof m->addr, p + o + 1, n); }
         if (idx + 1 > s_n) s_n = (u8)(idx + 1);
-        if (m->flags & F_SEL) { s_cur = (u8)idx; follow_current(); }
+        if ((m->flags & F_SEL) && !g_local_model) { s_cur = (u8)idx; follow_current(); }
         g_models_rx++;
         s_dirty = 1;
     } else if (type == LBA_T_MODEL_LIST_END && len >= 5) {
         u16 total = (u16)(p[0] | p[1] << 8);
         s_gen = (u16)(p[2] | p[3] << 8);
         s_scanning = p[4];
-        if (!s_scanning) { s_n = (u8)(total < MAX_ITEMS ? total : MAX_ITEMS); if (s_cur >= s_n) s_cur = 0; follow_current(); pick_default(); }
+        if (!s_scanning) { s_n = (u8)(total < MAX_ITEMS ? total : MAX_ITEMS); if (s_cur >= s_n && s_cur != LOCAL_IDX) s_cur = 0; follow_current(); pick_default(); }
         s_dirty = 1;
     } else if (type == LBA_T_MODEL_SELECTED && len >= 7) {
         u8 st = p[0];
         if (st == 0) {
             u32 n = p[6]; if (7 + n > len) n = len - 7;
             app_set_title(p + 7, n);
+            g_local_model = 0;
             g_model_selected++;
             if (app_scene() == SCENE_MODELS) app_set_scene(SCENE_CHAT);
         } else { s_msg = 2; s_dirty = 1; }
@@ -379,7 +412,17 @@ void models_update(void)
         u8 g = (hit & KEY_L) ? 0 : 1;
         if (g != s_group) { sound_play(SND_TAB); s_group = g; s_group_set = 1; s_top = 0; s_sel_row = -1; pick_default(); s_dirty = 1; }
     }
-    if ((hit & KEY_A) && s_n && sess && s_sel_row >= 0) {
+#if TL_PRESENT
+    if ((hit & KEY_A) && s_cur == LOCAL_IDX && s_sel_row >= 0) {
+        sound_play(SND_SELECT);
+        g_local_model = 1;
+        static const char k_t[] = "stories260K \302\267 GBA";
+        app_set_title((const u8 *)k_t, sizeof k_t - 1);
+        app_set_scene(SCENE_CHAT);
+        return;
+    }
+#endif
+    if ((hit & KEY_A) && s_n && sess && s_sel_row >= 0 && s_cur != LOCAL_IDX) {
         const ModelRow *m = &s_items[s_cur];
         u8 b[7] = { (u8)m->id, (u8)(m->id >> 8), (u8)(m->id >> 16), (u8)(m->id >> 24), (u8)s_gen, (u8)(s_gen >> 8), 0 };
         if (link_send(LBA_T_MODEL_SELECT, b, 7) == 0) { sound_play(SND_SELECT); s_msg = 3; s_sel_frame = g_frame; s_dirty = 1; }

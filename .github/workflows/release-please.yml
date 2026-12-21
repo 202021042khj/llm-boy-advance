@@ -57,7 +57,7 @@ jobs:
           workspaces: bridge
 
       - name: GBA ROM (fontconv/palgen/strgen/musgen + devkitARM in Docker)
-        run: ./scripts/build-rom.sh
+        run: ./scripts/fetch-tinyllm.sh && ./scripts/build-rom.sh
 
       - name: mGBA WASM core (emscripten/emsdk Docker image)
         run: ./scripts/build-wasm.sh

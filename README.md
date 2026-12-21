@@ -42,6 +42,7 @@ app. The app's Rust bridge talks to local and cloud models over the GBA serial l
 | 🎵 **Sounds like a handheld** | DirectSound BGM (5 voices, FIFO A + DMA), PSG UI sound effects, an animated boot screen, five themes. |
 | 🔐 **Keys stay on the desktop** | API keys live only in the OS keychain and are shown masked. They never reach the ROM, the emulator or a log. |
 | 🕹️ **Runs on a real GBA** | Flash the ROM to a cart and connect the console through a ~$4 Raspberry Pi Pico link adapter. The firmware ships with every release ([guide](docs/real-hardware.md); hardware testing still under way). |
+| 🧠 **A model inside the ROM** | No PC at all? Pick **stories260K** under *This GBA*: a 260K-parameter story model runs on the GBA's own 16.8 MHz CPU (integer-only Llama, int8 weights in ROM, about 2–3 tokens per second). Type the start of a story and it continues it — in English, and like a small child. |
 | 🔄 **Updates itself** | The app checks GitHub Releases, asks first, and installs only files signed with the project key. |
 
 ## 📦 Download
@@ -112,6 +113,7 @@ Requirements: Rust (stable), Node 24 + pnpm ≥ 12, Docker (for devkitARM and Em
 git clone --recursive https://github.com/202021042khj/llm-boy-advance.git
 cd llm-boy-advance
 
+./scripts/fetch-tinyllm.sh        # on-GBA story model (~1 MB, optional; SHA-256 pinned)
 ./scripts/build-rom.sh            # GBA ROM  -> rom/llm-boy-advance.gba   (devkitARM in Docker)
 ./scripts/build-wasm.sh           # mGBA core -> app/public/mgba/          (emsdk in Docker)
 # Japanese dictionary (optional, ~24 MB): see .github/workflows/release-please.yml

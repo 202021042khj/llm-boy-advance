@@ -39,9 +39,11 @@ return {
     {op = "cmd", cmd = "SET_LANG", arg0 = "ja"},
     W, k("DOWN"), W, {op = "frames", n = 2},   -- language change re-enters the pane: focus Music again
     {op = "shot", name = "m7_bgm_settings_ja"},
-    -- 4 commands above + 3 scene transitions + the Settings key sounds (cursor / select; a cursor
-    -- tick right after another one inside the no-repeat window is dropped)
-    {op = "expect", counter = "snd_played", cmp = "==", value = 11},
+    -- 4 commands above + 3 scene transitions + 6 Settings key sounds (5 cursor + 1 select; a
+    -- cursor tick right after another one inside the no-repeat window is dropped). Was 11 while
+    -- sound_tick ran in the main loop: its frame clock stalled on heavy scene switches, which
+    -- stretched the no-repeat window and also dropped a transition. It now ticks every VBlank.
+    {op = "expect", counter = "snd_played", cmp = "==", value = 13},
     {op = "expect", counter = "snd_tick_max", cmp = ">", value = 0},
     {op = "expect", counter = "snd_tick_max", cmp = "<=", value = 28090},
     {op = "expect", counter = "vblank_overrun", cmp = "==", value = 0},
