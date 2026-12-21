@@ -18,7 +18,14 @@ pub const GETA: char = '\u{3013}';
 pub const LOSS: char = '\u{2248}';
 /// ROM UI language for step 6 (0 ko, 1 en, 2 ja). Set from CAPS by the chat engine.
 pub static UI_LANG: AtomicU8 = AtomicU8::new(1);
-pub fn set_ui_lang(l: u8) { UI_LANG.store(l, Ordering::Relaxed); }
+pub fn set_ui_lang(l: u8) { UI_LANG.store(l, Ordering::Relaxed); #[cfg(test)] TEST_LANG.with(|c| c.set(Some(l))); }
+// Unit tests run on parallel threads in one process and several set the language; a
+// thread-local copy keeps each test's setting its own.
+#[cfg(test)] thread_local! { static TEST_LANG: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) }; }
+fn ui_lang() -> u8 {
+    #[cfg(test)] if let Some(l) = TEST_LANG.with(|c| c.get()) { return l; }
+    UI_LANG.load(Ordering::Relaxed)
+}
 
 struct Tables { var: HashMap<u32, char>, han: HashMap<u32, String>, jamo: HashMap<char, char> }
 fn tables() -> &'static Tables {
@@ -63,7 +70,7 @@ pub fn substitute_char(c: char, out: &mut String) -> bool {
     if let Some(&d) = t.var.get(&(c as u32)) { out.push(d); return false; }
     // 6 kHangul (ko only)
     if cjk(c) {
-        if UI_LANG.load(Ordering::Relaxed) == 0 { if let Some(h) = t.han.get(&(c as u32)) { out.push_str(h); return true; } }
+        if ui_lang() == 0 { if let Some(h) = t.han.get(&(c as u32)) { out.push_str(h); return true; } }
         out.push(GETA); return true;
     }
     // 7 emoji
@@ -121,12 +128,8 @@ pub fn hold_back(s: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // The UI language is process-global and these tests change it; parallel test threads
-    // must not interleave (khangul_only_for_ko failed intermittently).
-    static LANG: std::sync::Mutex<()> = std::sync::Mutex::new(());
     #[test]
     fn steps() {
-        let _g = LANG.lock().unwrap_or_else(|e| e.into_inner());
         set_ui_lang(1);
         assert_eq!(substitute("ｶﾞｷﾞ"), "ガギ");                       // 4 NFKC + recomposition
         assert_eq!(substitute("①"), "1");
@@ -143,7 +146,6 @@ mod tests {
     }
     #[test]
     fn khangul_only_for_ko() {
-        let _g = LANG.lock().unwrap_or_else(|e| e.into_inner());
         // find an uncovered ideograph that has a kHangul reading in the table
         let t = tables();
         let (&cp, h) = t.han.iter().next().expect("kHangul rows");
