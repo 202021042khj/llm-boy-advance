@@ -75,6 +75,9 @@ jobs:
           curl -fsSL "$base/LICENSE" -o tools/mozc-dict/LICENSE
           cd bridge && cargo run --release --example build_ja_dict
 
+      - name: USB link adapter firmware (Pico SDK in Docker)
+        run: ./scripts/build-pico.sh
+
       - name: ROM header check (no logo bytes)
         run: node scripts/lib/rom-header-check.mjs rom/llm-boy-advance.gba
 
@@ -86,6 +89,7 @@ jobs:
             rom/llm-boy-advance.gba
             app/public/mgba/
             bridge/assets/ja_dict.bin
+            firmware/pico-link/build/lba-pico-link.uf2
 
   bundle:
     needs: [release-please, assets]
@@ -193,6 +197,8 @@ jobs:
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" --pattern 'LLM-Boy-Advance_*'
           rom="LLM-Boy-Advance_${TAG#v}.gba"
           cp ../assets/rom/llm-boy-advance.gba "$rom"
+          uf2="LLM-Boy-Advance-Link_${TAG#v}_pico.uf2"
+          cp ../assets/firmware/pico-link/build/lba-pico-link.uf2 "$uf2"
           rm -f ./*.sig.sig
           sha256sum $(ls | grep -v '\.sig$') > ../SHA256SUMS.txt
           cat ../SHA256SUMS.txt
@@ -209,7 +215,7 @@ jobs:
             fi
           done
           cd ..
-          files=(SHA256SUMS.txt "rel/$rom")
+          files=(SHA256SUMS.txt "rel/$rom" "rel/$uf2")
           if [ "$plat" != '{}' ]; then
             notes=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body -q .body)
             jq -n --arg v "$v" --arg n "$notes" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$plat" \

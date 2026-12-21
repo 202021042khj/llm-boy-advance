@@ -53,6 +53,15 @@ jobs:
         working-directory: bridge
         run: cargo test --release
 
+  # USB link adapter firmware: host tests (core + PIO program in an interpreter) and the .uf2 build.
+  pico-firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and build
+        run: ./scripts/build-pico.sh
+
   app:
     runs-on: ubuntu-latest
     steps:

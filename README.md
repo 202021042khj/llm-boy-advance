@@ -39,6 +39,7 @@ app. The app's Rust bridge talks to local and cloud models over the GBA serial l
 | ⌨️ **Real input methods on a D-pad** | On-screen keyboard with Hangul composition, kana, and kana→kanji conversion from a Mozc-based dictionary. |
 | 🎵 **Sounds like a handheld** | DirectSound BGM (5 voices, FIFO A + DMA), PSG UI sound effects, an animated boot screen, five themes. |
 | 🔐 **Keys stay on the desktop** | API keys live only in the OS keychain and are shown masked. They never reach the ROM, the emulator or a log. |
+| 🕹️ **Runs on a real GBA** | Flash the ROM to a cart and connect the console through a ~$4 Raspberry Pi Pico link adapter. The firmware ships with every release ([guide](docs/real-hardware.md); hardware testing still under way). |
 | 🔄 **Updates itself** | The app checks GitHub Releases, asks first, and installs only files signed with the project key. |
 
 ## 📦 Download
@@ -52,6 +53,7 @@ Grab the latest build from **[Releases](https://github.com/202021042khj/llm-boy-
 | Windows 10/11 | `LLM-Boy-Advance_<version>_x64-setup.exe` |
 | Linux | `LLM-Boy-Advance_<version>_amd64.AppImage` or `.deb` |
 | GBA ROM only | `LLM-Boy-Advance_<version>.gba` — for other emulators or a [flash cart](docs/real-hardware.md) |
+| Link adapter firmware | `LLM-Boy-Advance-Link_<version>_pico.uf2` — Raspberry Pi Pico, to [chat from a real GBA](docs/real-hardware.md) |
 
 `SHA256SUMS.txt` lists the checksum of every file.
 
@@ -126,6 +128,7 @@ On Windows use `scripts/build-rom.ps1` from PowerShell 7. Run the tests with `sc
 | `rom/` | GBA ROM: UI toolkit, OSK and IMEs, link driver, sound |
 | `bridge/` | Rust bridge: LBA-Link, chat engine, agent, tools, sandbox policy, providers |
 | `app/` | Tauri 2 desktop app: emulator page, bezel, settings, updater |
+| `firmware/pico-link/` | Raspberry Pi Pico link adapter firmware (PIO SPI slave + USB CDC) |
 | `tools/` | Asset generators: fonts, palettes, strings, music |
 | `third_party/` | mGBA (WASM fork) and gba-link-connection, as submodules |
 | `docs/` | Spec, milestone test reports, design notes |
