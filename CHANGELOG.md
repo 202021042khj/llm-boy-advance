@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/202021042khj/llm-boy-advance/compare/v0.1.0...v0.2.0) (2026-12-21)
+
+
+### Features
+
+* in-app updates, Intel Mac and Linux builds, release checksums ([28e2def](https://github.com/202021042khj/llm-boy-advance/commit/28e2def1625671604147454634d497c0816249d2))
+* in-app updates, Intel Mac and Linux builds, release checksums ([af60728](https://github.com/202021042khj/llm-boy-advance/commit/af6072815e4ca9d410984d893c252b84ff96900c))
+
 ## 0.1.0 (2026-12-21)
 
 
