@@ -90,7 +90,9 @@ static int32_t quant_vec(const int32_t *v, int n) {
 
 // Weight rows are staged in EWRAM in chunks (tl_copy32 = DMA on the GBA): the CPU's
 // scattered word reads from the cartridge cost ~7x more than the dot product itself.
-#define STAGE_BYTES (TL_HIDDEN * TL_DIM)
+// 24 rows of the widest matrix (4 KB): EWRAM above 0x0203F000 is reserved for the result
+// structs (ui/linktest.c, ui/chat.c), so the buffer stays small; a chunk is one DMA.
+#define STAGE_BYTES (TL_HIDDEN * 24)
 int8_t tl_stage[STAGE_BYTES] TL_EWRAM __attribute__((aligned(4)));
 
 // o[d] = W[d][n] . x, with x already in xq / xs.

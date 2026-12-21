@@ -8,8 +8,10 @@
 #include "link/link.h"
 #include "llm/tinyllm.h"
 
-#define MAX_ITEMS 16
-#define MAX_ROWS  (MAX_ITEMS * 2)
+// Cloud providers list many models (Gemini: 30+ chat models), so the list holds 40;
+// the tables live in EWRAM (~5 KB).
+#define MAX_ITEMS 40
+#define MAX_ROWS  (MAX_ITEMS * 2 + 2)
 #define ROW_H     17
 #define F_LOCAL   0x01
 #define F_CLOUD   0x02
@@ -32,7 +34,7 @@ typedef struct ModelRow { u32 id; u8 flags; u8 runtime; char name[44]; char deta
 // One extra slot after the bridge items: the offline model that runs on the GBA itself
 // (stories260K, rom/src/llm). It is listed first in LOCAL and needs no link.
 #define LOCAL_IDX MAX_ITEMS
-static ModelRow s_items[MAX_ITEMS + 1];
+EWRAM_BSS static ModelRow s_items[MAX_ITEMS + 1];
 u8 g_local_model;
 static u8 s_n, s_total, s_cur, s_scanning, s_dirty, s_retry;
 static u16 s_gen;
@@ -47,7 +49,7 @@ u32 g_models_rx, g_model_selected;
 enum { R_HDR = 0, R_MODEL = 1 };
 enum { P_ONLINE = 0, P_OFFLINE = 1, P_NOKEY = 2 };
 typedef struct ViewRow { u8 kind, item, pstate, first; s16 y; } ViewRow;
-static ViewRow s_rows[MAX_ROWS];
+EWRAM_BSS static ViewRow s_rows[MAX_ROWS];
 static u8 s_nrows, s_top;      // s_top: first row drawn
 static s8 s_sel_row = -1;      // row index of s_cur (or -1)
 

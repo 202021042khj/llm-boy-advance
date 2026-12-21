@@ -66,5 +66,12 @@ Write-Host "== $makeCmd (devkitpro/devkitarm)"
 if ($LASTEXITCODE -ne 0) { throw "ROM build failed ($LASTEXITCODE)" }
 if (-not $isClean) {
     $name = if ($isTest) { "llm-boy-advance-test.gba" } else { "llm-boy-advance.gba" }
+    # EWRAM 0x0203F000.. holds the fixed-address result structs (ui/linktest.c, ui/chat.c):
+    # static EWRAM data must end below it, or they overwrite each other every frame.
+    $map = Join-Path $repo ("rom\" + [IO.Path]::GetFileNameWithoutExtension($name) + ".map")
+    $m = Select-String -Path $map -Pattern '(0x[0-9a-fA-F]+)\s+__sbss_end__ = ABSOLUTE' | Select-Object -First 1
+    if ($m -and [Convert]::ToInt64($m.Matches[0].Groups[1].Value, 16) -ge 0x0203F000) {
+        throw "EWRAM data ends at $($m.Matches[0].Groups[1].Value), past the result structs at 0x0203F000"
+    }
     Get-Item (Join-Path $repo "rom\$name") | Select-Object Name, Length
 }
