@@ -98,7 +98,11 @@ async fn closed_ports_fail_fast_and_lan_is_never_probed() {
     assert!(res.iter().all(|r| r.found.is_none()));
     // Windows retries a refused SYN (~0.5 s per retry, even on loopback), so a closed port
     // there ends at PROBE_TIMEOUT (300 ms) rather than at once; allow scheduling slack.
-    let limit = if cfg!(windows) { discovery::PROBE_TIMEOUT + Duration::from_millis(150) } else { Duration::from_millis(300) };
+    // Hosted Windows CI runners are slow and noisy enough that a 300 ms timer has been seen
+    // to fire after 1.6 s; there the bound only shows the probes did not run one after
+    // another through three SYN retries each (5 × ~1.5 s).
+    let limit = if cfg!(windows) && std::env::var_os("CI").is_some() { Duration::from_millis(3000) }
+        else if cfg!(windows) { discovery::PROBE_TIMEOUT + Duration::from_millis(150) } else { Duration::from_millis(300) };
     for r in &res { assert!(r.elapsed < limit, "{:?} took {:?}", r.addr, r.elapsed); }
     assert!(total < limit, "parallel scan {:?}", total);
     // non-loopback targets are dropped without any connection attempt
