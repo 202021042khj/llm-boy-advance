@@ -1,5 +1,8 @@
 //! reqwest clients, timeouts and the retry policy (spec §10.4.1).
-//! connect 10s, first token 30s (E:TIMEOUT), stall 15s (E:STALL). Retries only on
+//! connect 10s, first token 120s (E:TIMEOUT), stall 60s (E:STALL). Thinking models
+//! (Gemini 3, o-series, Claude with thinking) can stay silent for a minute on a busy free
+//! tier, and B on the GBA stops a turn at any time, so the limits only catch dead servers.
+//! Retries only on
 //! connect failures and 429/503 (Retry-After honoured), max 3, exponential backoff;
 //! never after the stream started.
 use super::errors::*;
@@ -8,7 +11,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy)]
 pub struct Timeouts { pub connect: Duration, pub first_token: Duration, pub stall: Duration }
 impl Default for Timeouts {
-    fn default() -> Self { Timeouts { connect: Duration::from_secs(10), first_token: Duration::from_secs(30), stall: Duration::from_secs(15) } }
+    fn default() -> Self { Timeouts { connect: Duration::from_secs(10), first_token: Duration::from_secs(120), stall: Duration::from_secs(60) } }
 }
 
 pub fn client(t: &Timeouts) -> reqwest::Client {

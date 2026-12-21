@@ -80,7 +80,7 @@ impl HttpProvider {
 
     pub async fn list_models(&self) -> Result<Vec<ModelInfo>> {
         let path = match self.style { ApiStyle::Ollama => "api/tags", ApiStyle::Gemini => "v1beta/models", _ => "v1/models" };
-        let rb = self.authed(self.client.get(self.join(path)).timeout(self.timeouts.first_token))?;
+        let rb = self.authed(self.client.get(self.join(path)).timeout(std::time::Duration::from_secs(30)))?;
         let v: Value = http::send_with_retry(rb).await?.json().await.map_err(|e| ProviderError::Stream(e.to_string()))?;
         if self.id == "openai" { return Ok(openai_cloud_models(&v)); }
         Ok(parse_models(self.style, &v))
