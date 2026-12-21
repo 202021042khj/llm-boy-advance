@@ -139,10 +139,10 @@ jobs:
         run: |
           set -euo pipefail
           b=app/src-tauri/target/release/bundle
-          if [ "${{ matrix.name }}" = macos ]; then
-            files=$(ls $b/dmg/*.dmg)
-          else
-            files=$(ls $b/nsis/*-setup.exe)
-          fi
-          echo "$files"
-          gh release upload "$TAG" $files --clobber
+          if [ "${{ matrix.name }}" = macos ]; then src=("$b"/dmg/*.dmg); else src=("$b"/nsis/*-setup.exe); fi
+          # Tauri names files after productName ("LLM Boy Advance_…"); give the release
+          # assets names without spaces.
+          mkdir -p out
+          for f in "${src[@]}"; do n=$(basename "$f"); cp "$f" "out/${n// /-}"; done
+          ls -l out
+          gh release upload "$TAG" out/* --clobber
