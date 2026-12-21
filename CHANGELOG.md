@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.0](https://github.com/202021042khj/llm-boy-advance/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### Features
+
+* extended provider timeout / openAI model filter ([b972200](https://github.com/202021042khj/llm-boy-advance/commit/b972200d57de405e927929463f52b383d1677666))
+* on-GBA story model, VBlank-driven sound, Gemini fixes ([ab6540f](https://github.com/202021042khj/llm-boy-advance/commit/ab6540fea37904e01623f592795cc288d208dd90))
+* **rom:** mix sound at the end of the VBlank IRQ, nested ([7cb3337](https://github.com/202021042khj/llm-boy-advance/commit/7cb33370fe371934c34f32997ac7d43e498c24d0))
+* **rom:** model list holds 80 entries with shared provider labels ([0a29916](https://github.com/202021042khj/llm-boy-advance/commit/0a29916177cf76b83dfcbdb4dcca07be190c41f4))
+* **rom:** offline story model that runs on the GBA itself ([32c4c8c](https://github.com/202021042khj/llm-boy-advance/commit/32c4c8cc71606691e52dde0710ac8dbae05cefd4))
+
+
+### Bug Fixes
+
+* **bridge:** answer MODEL_LIST_REQ with up to 40 models ([7bfe35b](https://github.com/202021042khj/llm-boy-advance/commit/7bfe35bd3c5346334fa2f1b23bfc130bcbc79e41))
+* **bridge:** hide non-chat Gemini models from the model list ([7c1f92d](https://github.com/202021042khj/llm-boy-advance/commit/7c1f92de84cdce047e11fb219c40127ef51018d5))
+* **bridge:** keep provider error text, log it, stream Gemini thoughts ([20f257d](https://github.com/202021042khj/llm-boy-advance/commit/20f257d623b520b1770ecd8265acdd915e20c90f))
+* **bridge:** OpenAI cloud list keeps chat models, newest first ([70b0d1f](https://github.com/202021042khj/llm-boy-advance/commit/70b0d1f762064c4bea3bdf912ed8dc856393299d))
+* **bridge:** stream thoughts for Gemini aliases too ([767f268](https://github.com/202021042khj/llm-boy-advance/commit/767f2680d46e5311a17e3f78d7a09dc6b18dd78f))
+* **bridge:** wait 120 s for the first token, 60 s between chunks ([f05359d](https://github.com/202021042khj/llm-boy-advance/commit/f05359d6e88567cd139350ff1bef08263c752dce))
+* macOS-schema.json ([7563b5d](https://github.com/202021042khj/llm-boy-advance/commit/7563b5d93c3891c1fa52351b3523808592df38ea))
+* **rom:** list up to 40 models and guard the EWRAM result area ([5218954](https://github.com/202021042khj/llm-boy-advance/commit/5218954c2296f94dd16eff8643c715e5ab9f48f2))
+
 ## [0.3.0](https://github.com/202021042khj/llm-boy-advance/compare/v0.2.0...v0.3.0) (2026-12-21)
 
 
