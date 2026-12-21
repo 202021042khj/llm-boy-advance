@@ -894,6 +894,8 @@ fn poll_turn(g: &mut Inner, audit: &Audit) {
             let text = l10n(g.ui_lang, msg); let text = text.as_str();
             let src = g.selected.as_ref().map(|m| m.endpoint.clone()).unwrap_or_default();
             let detail = crate::security::redact::redact(&e.to_string(), &g.known);
+            let model = g.selected.as_ref().map(|m| m.name.clone()).unwrap_or_default();
+            audit.log("provider_error", serde_json::json!({"code": code, "endpoint": src, "model": model, "detail": detail}));
             g.out.push((T_ERROR, am::error(id, code, t.turn_id, 0x01 | 0x40, &src, text, &detail)));
             g.stats.errors += 1;
         }
